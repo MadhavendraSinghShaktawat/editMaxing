@@ -25,7 +25,6 @@ cp -R engine/src "$APP/Contents/Resources/engine/src"
 # Each build gets an id, so the app can tell when the background engine is an older build and restart it.
 echo "$VERSION-$(date +%Y%m%d%H%M%S)-$(git rev-parse --short HEAD 2>/dev/null || echo local)" > "$APP/Contents/Resources/BUILD"
 cp -R library/plugin "$APP/Contents/Resources/library/plugin"
-cp -R library/styles "$APP/Contents/Resources/library/styles"
 
 # Production dependencies only. Chats use the Mac's own claude binary, so the SDK's optional 300 MB copy stays out.
 DEPS="$(mktemp -d)"

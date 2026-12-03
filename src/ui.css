@@ -488,6 +488,38 @@ button.ui-item-main:focus-visible { outline: none; border-radius: 10px; box-shad
 .ui-seg button.is-on { color: var(--text); background: var(--modal); box-shadow: 0 0 0 1px var(--edge), 0 1px 3px #0000001f; }
 .ui-seg button:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent); }
 
+/* Switch */
+
+.ui-switch {
+  position: relative;
+  flex: none;
+  width: 38px;
+  height: 22px;
+  padding: 0;
+  background: var(--well-2);
+  border-radius: 99px;
+  box-shadow: inset 0 0 0 1px var(--edge);
+  transition: background 0.22s var(--ease-out), box-shadow 0.22s var(--ease-out);
+}
+.ui-switch i {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  background: #fff;
+  border-radius: 50%;
+  box-shadow: 0 1px 2px #0000002e, 0 2px 6px #0000001a;
+  transition: transform 0.26s var(--ease-out);
+}
+.ui-switch.is-on { background: linear-gradient(180deg, var(--accent-hi), var(--accent)); box-shadow: inset 0 0 0 1px #0000001a; }
+.ui-switch.is-on i { transform: translateX(16px); }
+.ui-switch:active i { width: 19px; }
+.ui-switch.is-on:active i { transform: translateX(13px); }
+.ui-switch:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent); }
+.ui-switch:disabled { opacity: 0.5; }
+
+
 /* Progress */
 
 .ui-progress { position: relative; display: block; height: 6px; overflow: hidden; background: var(--well-2); border-radius: 99px; }
@@ -752,9 +784,6 @@ button.ui-card:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--
 .sd-head h3 { margin: 0; font-family: var(--font-title); font-size: 18px; font-weight: 600; letter-spacing: -0.015em; }
 .sd-head p { margin: 2px 0 0; color: var(--text-3); font-size: 12.5px; }
 .sd-summary { margin: 0 0 20px; color: var(--text-2); font-size: 14px; line-height: 1.55; }
-.sd-rule { display: grid; gap: 2px; padding: 11px 16px; font-size: 13.5px; line-height: 1.45; }
-.sd-rule + .sd-rule { border-top: 1px solid var(--edge); }
-.sd-rule small { color: var(--text-3); font-size: 12px; }
 
 /* Chat memory card */
 
@@ -859,26 +888,6 @@ button.ui-card:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--
 .ui-item-meta:has(.clamp-1) { display: block; min-width: 0; }
 
 /* ── Motion library ─────────────────────────────────────────── */
-.mo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
-.mo-grid.sm { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); padding: 2px; }
-.mo-card { display: grid; align-content: start; overflow: hidden; padding: 0; border: 0; border-radius: 14px; background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; box-shadow: inset 0 0 0 1px var(--edge); animation: ui-in 0.3s var(--ease-out) both; transition: box-shadow 0.15s; }
-.mo-card:hover { box-shadow: inset 0 0 0 1px var(--edge-strong, var(--edge)), 0 6px 18px rgba(0, 0, 0, 0.08); }
-.mo-card.static { cursor: default; }
-.mo-card-body { display: grid; gap: 3px; padding: 9px 11px 11px; }
-.mo-card-body b { overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.mo-card-body small { overflow: hidden; color: var(--text-3); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.mo-card-body .ui-badge { justify-self: start; margin-top: 2px; }
-.mo-media { display: block; width: 100%; aspect-ratio: 16 / 10; overflow: hidden; background: var(--well); }
-.mo-media img, .mo-media video, img.mo-media { display: block; width: 100%; height: 100%; object-fit: cover; }
-.mo-detail { display: grid; grid-template-columns: minmax(200px, 300px) 1fr; gap: 18px; align-items: start; }
-.mo-detail > .mo-media { border-radius: 14px; aspect-ratio: 9 / 16; max-height: 420px; box-shadow: inset 0 0 0 1px var(--edge); }
-.mo-detail > .mo-media img, .mo-detail > .mo-media video { object-fit: contain; background: #000; }
-.mo-detail-body { display: grid; gap: 8px; align-content: start; }
-.mo-detail-body h3 { margin: 0; font-family: var(--font-title); font-size: 18px; font-weight: 600; letter-spacing: -0.015em; }
-.mo-detail-body .sd-summary { margin: 4px 0 0; }
-.mo-path { margin: 0; color: var(--accent, #1f8c7f); font-size: 13px; font-weight: 600; }
-.mo-proposal { gap: 10px; padding: 11px 16px; align-items: center; }
-.mo-proposal p { margin: 3px 0 0; color: var(--text-2); font-size: 12.5px; }
 .st-thumb { display: block; width: 100%; height: 96px; margin-bottom: 8px; object-fit: cover; border-radius: 10px; background: var(--well); box-shadow: inset 0 0 0 1px var(--edge); }
 .st-thumb.sm { height: 56px; margin-bottom: 6px; border-radius: 8px; }
 .sd-head .st-thumb { width: 72px; height: 96px; margin: 0; flex: none; }
@@ -903,7 +912,6 @@ button.ui-card:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--
 .nm-clips { max-height: 260px; overflow-y: auto; margin-bottom: 8px; }
 .nm-ref { margin-bottom: 8px; }
 .nm-restored { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 12px; background: var(--well); color: var(--text-2); font-size: 13px; box-shadow: inset 0 0 0 1px var(--edge); }
-.ref-tags { margin-top: 8px; gap: 6px; }
 .ui-chip.sm { padding: 4px 10px; font-size: 12px; }
 .st-panel { display: grid; gap: 10px; padding: 14px; border-radius: 16px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--edge); }
 .st-panel .ui-group-head { margin: 0; }

@@ -2,7 +2,9 @@
   "name": "shifu-dojo",
   "displayName": "Shifu Dojo",
   "version": "0.1.0",
-  "description": "Video editing skills for Shifu Dojo editors: the five-stage edit, B-roll direction, motion graphics, sound and hearing.",
-  "author": { "name": "Social Shifu" },
+  "description": "How Shifu Dojo editors work: the edit with the editing brain, and choosing B-roll.",
+  "author": {
+    "name": "Social Shifu"
+  },
   "license": "MIT"
 }

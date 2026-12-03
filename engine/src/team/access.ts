@@ -2,20 +2,20 @@ import type { Database } from "../db.ts";
 import { HttpError } from "../lib/http.ts";
 import type { Team, Viewer } from "./team.ts";
 
-export type ShareType = "library" | "style" | "motion";
+export type ShareType = "library" | "style";
 export type Permission = "use" | "add" | "edit";
 export type Grant = { grantee: string; permission: Permission };
 /** What a person may do with something. "own" covers changing who it's shared with and deleting it. */
 export type Need = "use" | "add" | "edit" | "own";
 
-const ALLOWED: Record<ShareType, Permission[]> = { library: ["use", "add"], style: ["use", "edit"], motion: ["use", "edit"] };
-const TABLE: Record<ShareType, string> = { library: "libraries", style: "styles", motion: "motion_items" };
-const NOUN: Record<ShareType, string> = { library: "library", style: "style", motion: "saved animation" };
+const ALLOWED: Record<ShareType, Permission[]> = { library: ["use", "add"], style: ["use", "edit"] };
+const TABLE: Record<ShareType, string> = { library: "libraries", style: "styles" };
+const NOUN: Record<ShareType, string> = { library: "library", style: "style" };
 const RANK: Record<Permission, number> = { use: 1, add: 2, edit: 2 };
 const NEEDS: Record<Need, number> = { use: 1, add: 2, edit: 2, own: 3 };
 
 /**
- * Sharing for libraries, styles and Motion library items. Private by default. An owner shares with chosen
+ * Sharing for libraries and styles. Private by default. An owner shares with chosen
  * colleagues or the whole team, and only an owner changes who has access.
  * Admins see everything, but only through Settings → Users, never mixed into their own work.
  */
@@ -42,7 +42,7 @@ export class Access {
 
   can(viewer: Viewer, type: ShareType, id: string, need: Need) {
     const owner = this.ownerOf(type, id);
-    // Styles from the repo have no owner. Everyone may use them and nobody may change them here.
+    // Something with no owner can be used by everyone and changed by nobody.
     if (owner === null) return need === "use";
     if (owner === viewer.id) return true;
     if (need === "own") return false;

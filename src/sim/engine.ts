@@ -4,27 +4,14 @@ export type EngineModel = { id: string; name: string; description: string; resol
 export type Account = { id: string; label: string; kind: "subscription" | "api_key"; email: string | null; plan: string | null; signedIn: boolean; models: EngineModel[]; limits: LimitWindow[]; limitsAt: number | null };
 export type Brief = { title?: string; styleId?: string | null; reason?: string; locale?: string; script?: string };
 export type ChatStatus = "idle" | "working" | "thinking" | "needs" | "stuck" | "resting";
-export type ChatView = { id: string; name: string; look: number; ownerId?: string | null; clientId?: string | null; accountId: string; model: string; effort: string | null; status: ChatStatus; detail: string; station: string; stage: string | null; mission: Brief | null; createdAt: number; context?: ContextUsage | null; parentId?: string | null };
+export type ChatView = { id: string; name: string; look: number; ownerId?: string | null; clientId?: string | null; accountId: string; model: string; effort: string | null; status: ChatStatus; detail: string; station: string; stage: string | null; mission: Brief | null; createdAt: number; context?: ContextUsage | null };
 /** How full a chat's context window is, as Claude Code last reported it. */
 export type ContextUsage = { usedTokens: number; maxTokens: number | null; percentage: number | null; model: string | null; compactsAutomatically: boolean; autoCompactThreshold: number | null; updatedAt: number };
 export type EngineMessage = { id: number; chatId?: string; role: string; kind: string; text: string; data: Record<string, unknown> | null };
 export type EngineDecision = { id: string; chatId: string; kind: string; payload: Record<string, unknown> };
-export type StyleRule = { rule: string; area?: string; confidence?: string; evidence?: { at: number; note: string; ref?: number }[] };
-export type StyleArea = { summary?: string; rules?: StyleRule[]; from?: string };
-export const STYLE_AREAS = [["pacing", "Pacing"], ["editing", "Editing style"], ["audio", "Audio"], ["captions", "Captions"], ["positioning", "Positioning"], ["motion", "Motion"], ["animation", "Animation"], ["effects", "Effects and transitions"]] as const;
-export type StyleCard = { summary?: string; structure?: string; rules?: StyleRule[]; colors?: string[]; rejected?: { rule: string; reason: string }[]; unsure?: string[]; anyPerson?: string[] } & { [K in (typeof STYLE_AREAS)[number][0]]?: StyleArea };
+export type StyleCard = { summary?: string; colors?: string[] };
 export type Grant = { grantee: string; permission: "use" | "add" | "edit" };
-export type EngineStyle = { id: string; name: string; status: string; card: StyleCard; shared?: boolean; author?: string | null; ownerId?: string | null; access?: "own" | "use" | "edit" | "repo"; sharedWith?: Grant[]; thumbnail?: string | null };
-export type MotionKind = "animation" | "caption" | "thumbnail";
-export type MotionSpec = { layer?: string; seconds?: number; easing?: string; enter?: string; hold?: string; exit?: string; stagger?: string; sync?: string; elements?: string[]; colors?: string[]; typography?: string; camera?: string; rebuild?: string[] };
-export type MotionItem = {
-  id: string; kind: MotionKind; name: string; summary: string; ownerId: string; styleId: string | null; styleName: string | null;
-  operation: { id: string; label: string } | null; domain: { id: string; label: string } | null; technique: { id: string; label: string; status: string } | null;
-  seconds: number | null; layer: string | null; card: { spec?: MotionSpec; meanings?: string[]; goodFor?: string[]; captions?: Record<string, unknown>; why?: string } & Record<string, unknown>;
-  uses: number; access: "own" | "use" | "edit"; sharedWith: Grant[]; createdAt: number;
-};
-export type MotionTerm = { id: string; label: string; description: string; count: number; domain: string | null; status: string; origin: string; proposedBy: string | null };
-export type MotionTaxonomy = { operations: MotionTerm[]; domains: MotionTerm[]; techniques: MotionTerm[]; proposals: MotionTerm[] };
+export type EngineStyle = { id: string; name: string; status: string; card: StyleCard; shared?: boolean; ownerId?: string | null; access?: "own" | "use" | "edit"; sharedWith?: Grant[]; thumbnail?: string | null };
 export type Recipe = { id: string; title: string; text: string; uses: number };
 export type MemoryScope = "personal" | "client" | "team";
 export type MemoryRule = {
@@ -45,8 +32,8 @@ export type Job = { id: string; kind: string; status: string; progress?: number;
 export type StoredFile = { hash: string; path: string; name: string; size: number; kind: string; meta: { duration?: number } };
 export type State = {
   me: Me; studio: Studio; members: Colleague[]; clients: Client[]; libraries: LibraryView[]; memoryAreas: string[];
-  accounts: Account[]; chats: ChatView[]; decisions: EngineDecision[]; jobs: Job[]; library: LibraryStats; styles: EngineStyle[]; motion: MotionItem[];
-  recipes: Recipe[]; memory: MemoryRule[]; packs: Pack[]; keys: Record<string, boolean>; settings: { account: string; model: string; effort: string; embedModel: string; usageCeiling?: number; approvals?: "ask" | "off"; autoLearn?: boolean };
+  accounts: Account[]; chats: ChatView[]; decisions: EngineDecision[]; jobs: Job[]; library: LibraryStats; styles: EngineStyle[];
+  recipes: Recipe[]; memory: MemoryRule[]; packs: Pack[]; keys: Record<string, boolean>; settings: { account: string; model: string; effort: string; embedModel: string; usageCeiling?: number; approvals?: "ask" | "off" };
 };
 
 /**
@@ -87,7 +74,7 @@ export function uploadFile(file: File, onProgress: (v: number) => void, print?: 
   });
 }
 
-export const EVENT_TYPES = ["chat", "chat.ended", "message", "delta", "decision", "decision.closed", "account", "account.removed", "account.login", "job", "library", "library.warning", "style", "style.removed", "motion", "motion.removed", "motion.taxonomy", "recipe", "memory", "memory.removed", "limit", "team"] as const;
+export const EVENT_TYPES = ["chat", "chat.ended", "message", "delta", "decision", "decision.closed", "account", "account.removed", "account.login", "job", "library", "library.warning", "style", "style.removed", "recipe", "memory", "memory.removed", "limit", "team"] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 
 export type AuthStatus = Studio & { signedIn: boolean; me: Me | null; passkeys: boolean };

@@ -1,16 +1,15 @@
 import { spawn } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { createReadStream, existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { basename, join, resolve, sep } from "node:path";
 import type { RegistrationResponseJSON, AuthenticationResponseJSON } from "@simplewebauthn/server";
 import type { Bus } from "./bus.ts";
 import type { Accounts } from "./claude/accounts.ts";
 import type { Chats } from "./claude/chat.ts";
-import { AS_SERVICE, DIRS, ENGINE_BUILD, HOME, PORT, SERVICE_LABEL, WEB_DIR } from "./config.ts";
+import { AS_SERVICE, DIRS, ENGINE_BUILD, HOME, PORT, SERVICE_LABEL, WEB_DIR, resolveMcp } from "./config.ts";
 import type { Database } from "./db.ts";
 import { json } from "./db.ts";
-import type { Docs } from "./docs.ts";
 import type { DriveSync } from "./drivesync.ts";
 import type { Files } from "./files.ts";
 import { HttpError, Router, readJson, sendFile, typeFor } from "./lib/http.ts";
@@ -21,7 +20,6 @@ import { secrets } from "./lib/secrets.ts";
 import type { Jobs } from "./jobs.ts";
 import type { Library } from "./library.ts";
 import type { Memory } from "./memory.ts";
-import type { MotionKind, MotionLibrary } from "./motionlib.ts";
 import type { Links } from "./links.ts";
 import { MEMORY_AREAS } from "./memory.ts";
 import type { PackId, Packs } from "./packs.ts";
@@ -33,18 +31,15 @@ import { creditBalance, scrapeKeyFor } from "./social.ts";
 import { folderVideos, parseDriveLink } from "./drive.ts";
 import type { Role, StudioMode, Team, Viewer } from "./team/team.ts";
 import { isAdmin } from "./team/team.ts";
-import { autoLearnKey } from "./references.ts";
 
 export type App = {
-  db: Database; bus: Bus; files: Files; jobs: Jobs; accounts: Accounts; chats: Chats; docs: Docs; library: Library; motion: MotionLibrary; links: Links;
+  db: Database; bus: Bus; files: Files; jobs: Jobs; accounts: Accounts; chats: Chats; library: Library; links: Links;
   styles: Styles; memory: Memory; packs: Packs; team: Team; access: Access; drive: DriveSync;
 };
 
 /** Studio-wide keys an admin manages. Epidemic Sound is per person, because its licence can't be shared. */
 const STUDIO_KEYS = new Set(["openrouter", "google_api_key"]);
 /** What a reference can be marked for. No mark means the editor studies all of it. */
-export const REFERENCE_TAGS = new Set(["editing", "motion", "explainer", "captions", "sound"]);
-const TOOL_KINDS = new Set(["removeBackground", "transcribe", "cutSilences", "reframe", "parallax", "track"]);
 const LOCAL_COOKIE = "dojo_session";
 
 /** The Epidemic key each person brings. The Owner keeps the name it had before teams existed. */
@@ -161,7 +156,7 @@ const str = (v: unknown, name: string, max = 500) => {
 };
 
 export function buildRouter(app: App) {
-  const { db, bus, files, jobs, accounts, chats, docs, library, motion, styles, memory, packs, team, access, drive, links } = app;
+  const { db, bus, files, jobs, accounts, chats, library, styles, memory, packs, team, access, drive, links } = app;
   const PRINT = /^[a-f0-9]{64}$/;
   const r = new Router();
   const body = async <T = Record<string, unknown>>(c: Ctx) => (await c.body()) as T;
@@ -173,15 +168,6 @@ export function buildRouter(app: App) {
     const row = db.get<{ owner_id: string | null }>("SELECT owner_id FROM chats WHERE id = ?", id);
     if (!row || row.owner_id !== v.id) throw new HttpError(404, "That chat no longer exists.");
     return chats.row(id);
-  };
-  /** A chat an agent was started in is read-only: its activity shows there, but the starting chat directs it. */
-  const writableChat = (v: Viewer, id: string) => {
-    const chat = ownChat(v, id);
-    if (chat.parent_id) {
-      const parent = db.get<{ name: string }>("SELECT name FROM chats WHERE id = ?", chat.parent_id);
-      throw new HttpError(409, `${parent?.name ?? "Another chat"} started this agent. Write to ${parent?.name ?? "that chat"} to change what it does.`);
-    }
-    return chat;
   };
   const memberOf = (id: string) => {
     const m = team.member(id);
@@ -242,6 +228,12 @@ export function buildRouter(app: App) {
     return { ok: true };
   });
 
+  /** Every finished file of a chat, for the review window. */
+  const outputsOf = (chatId: string) => {
+    const dir = join(chats.row(chatId).cwd, "out");
+    return existsSync(dir) ? readdirSync(dir).sort() : [];
+  };
+
   // ── State ────────────────────────────────────────────────────
 
   r.add("GET", "/api/state", async (c) => {
@@ -254,17 +246,17 @@ export function buildRouter(app: App) {
       accounts: accounts.listFor(v.id),
       chats: chats.list(v.id),
       decisions: chats.openDecisions({ ownerId: v.id }),
-      jobs: db.all("SELECT id, kind, status, progress, message, error FROM jobs WHERE status IN ('queued', 'running') AND owner_id = ?", v.id),
+      // Everyone sees the editing brain being set up, because nobody can edit until it's there.
+      jobs: db.all("SELECT id, kind, status, progress, message, error FROM jobs WHERE status IN ('queued', 'running') AND (owner_id = ? OR kind = 'pack.mind')", v.id),
       library: library.stats(v.id),
       libraries: library.libraries(v.id),
       styles: styles.list(v.id),
-      motion: motion.list(v.id),
       recipes: styles.recipes(v.id),
       memory: memory.list(v),
       memoryAreas: MEMORY_AREAS,
       packs: packs.list(),
       keys: await myKeys(v),
-      settings: { account: pref(v, "account", accounts.firstFor(v.id) ?? "default"), model: pref(v, "model", "sonnet"), effort: pref(v, "effort", "medium"), embedModel: library.embedModel, usageCeiling: Number(pref(v, "usage_ceiling", "85")), approvals: db.setting(`m:${v.id}:approvals`) === "off" ? "off" : "ask", autoLearn: db.setting(autoLearnKey(v.id)) !== "off" },
+      settings: { account: pref(v, "account", accounts.firstFor(v.id) ?? "default"), model: pref(v, "model", "sonnet"), effort: pref(v, "effort", "medium"), embedModel: library.embedModel, usageCeiling: Number(pref(v, "usage_ceiling", "85")), approvals: db.setting(`m:${v.id}:approvals`) === "off" ? "off" : "ask" },
     };
   });
   r.add("GET", "/api/events", (c) => {
@@ -397,7 +389,6 @@ export function buildRouter(app: App) {
       styles: styles.ownedBy(m.id),
       memory: memory.personalOf(m.id),
       libraries: library.ownedBy(m.id),
-      motion: motion.ownedBy(m.id),
       recipes: styles.recipes(m.id),
       // Usage only: plan, limits and sign-in state. Never tokens, keys or the config folder.
       usage: accounts.listFor(m.id).map((a) => ({ id: a.id, label: a.label, kind: a.kind, email: a.email, plan: a.plan, signedIn: a.signedIn, limits: a.limits, limitsAt: a.limitsAt })),
@@ -409,7 +400,7 @@ export function buildRouter(app: App) {
     const row = db.get<{ owner_id: string }>("SELECT owner_id FROM chats WHERE id = ?", c.params.chatId);
     if (!row || row.owner_id !== c.params.id) throw new HttpError(404, "That chat doesn't exist.");
     team.audit(v, "user.chat.view", "chat", c.params.chatId, c.params.id, null);
-    return { messages: chats.messages(c.params.chatId), outputs: docs.outputs(c.params.chatId) };
+    return { messages: chats.messages(c.params.chatId), outputs: outputsOf(c.params.chatId) };
   });
   r.add("GET", "/api/users/:id/chats/:chatId/out/:name", (c) => {
     admin(must(c.viewer));
@@ -439,12 +430,6 @@ export function buildRouter(app: App) {
     const v = admin(must(c.viewer));
     if (styles.get(c.params.sid).ownerId !== c.params.id) throw new HttpError(404, "That style doesn't exist.");
     styles.remove(v, c.params.sid, true);
-    return { ok: true };
-  });
-  r.add("DELETE", "/api/users/:id/motion/:mid", (c) => {
-    const v = admin(must(c.viewer));
-    if (access.ownerOf("motion", c.params.mid) !== c.params.id) throw new HttpError(404, "That saved animation doesn't exist.");
-    motion.remove(v, c.params.mid, true);
     return { ok: true };
   });
   r.add("DELETE", "/api/users/:id/memory/:rid", (c) => {
@@ -518,8 +503,12 @@ export function buildRouter(app: App) {
 
   r.add("POST", "/api/chats", async (c) => {
     const v = must(c.viewer);
-    const b = await body<{ accountId?: string; model?: string; effort?: string; brief?: { styleId?: string | null; script?: unknown }; clientId?: string | null }>(c);
-    if (b.brief?.script !== undefined) b.brief.script = typeof b.brief.script === "string" ? b.brief.script.slice(0, 30_000) : undefined;
+    const b = await body<{ accountId?: string; model?: string; effort?: string; brief?: { title?: unknown; styleId?: string | null; reason?: unknown; locale?: unknown; script?: unknown }; clientId?: string | null }>(c);
+    // Only the fields a person sets. The vocabulary and the rest are the engine's own.
+    if (b.brief) {
+      const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : undefined);
+      b.brief = { title: str(b.brief.title, 120), styleId: typeof b.brief.styleId === "string" ? b.brief.styleId : null, reason: str(b.brief.reason, 2000), locale: str(b.brief.locale, 20), script: str(b.brief.script, 30_000) };
+    }
     if (b.brief?.styleId && !styles.canUse(v.id, b.brief.styleId)) throw new HttpError(404, "That style isn't available to you.");
     if (b.clientId && !(isAdmin(v) || team.onClient(v.id, b.clientId))) throw new HttpError(403, "You don't work on that client.");
     if (b.clientId && !team.clients(v).some((x) => x.id === b.clientId)) throw new HttpError(404, "That client doesn't exist.");
@@ -531,7 +520,7 @@ export function buildRouter(app: App) {
   });
   r.add("POST", "/api/chats/:id/messages", async (c) => {
     const v = must(c.viewer);
-    writableChat(v, c.params.id);
+    ownChat(v, c.params.id);
     const b = await body<{ text?: string; attachments?: { hash: string; role?: string; tags?: unknown }[]; compactFirst?: boolean }>(c);
     if (b.text && b.text.length > 20_000) throw new HttpError(400, "That message is too long.");
     if ((b.attachments?.length ?? 0) > 200) throw new HttpError(400, "Attach up to 200 files at once.");
@@ -539,21 +528,20 @@ export function buildRouter(app: App) {
       mustOpenFile(v, a.hash);
       const f = files.get(a.hash);
       const duration = (f.meta as { duration?: number }).duration;
-      const tags = Array.isArray(a.tags) ? a.tags.filter((t): t is string => typeof t === "string" && REFERENCE_TAGS.has(t)) : [];
-      return { hash: f.hash, name: f.name, role: a.role === "reference" ? "reference" : "footage", path: f.path, kind: f.kind, duration, tags };
+      return { hash: f.hash, name: f.name, role: a.role === "reference" ? "reference" : "footage", path: f.path, kind: f.kind, duration };
     });
     if (!b.text?.trim() && !attachments.length) throw new HttpError(400, "Write a note or attach a file.");
     await chats.send(c.params.id, b.text ?? "", attachments, { compactFirst: b.compactFirst === true });
     return { ok: true };
   });
   r.add("POST", "/api/chats/:id/compact", async (c) => {
-    writableChat(must(c.viewer), c.params.id);
+    ownChat(must(c.viewer), c.params.id);
     await chats.compact(c.params.id);
     return { ok: true };
   });
   r.add("PATCH", "/api/chats/:id", async (c) => {
     const v = must(c.viewer);
-    writableChat(v, c.params.id);
+    ownChat(v, c.params.id);
     const b = await body<{ model?: string; effort?: string | null; accountId?: string; brief?: Record<string, string> }>(c);
     if (b.brief?.styleId && !styles.canUse(v.id, b.brief.styleId)) throw new HttpError(404, "That style isn't available to you.");
     if (b.accountId) chats.setAccount(c.params.id, b.accountId);
@@ -561,24 +549,13 @@ export function buildRouter(app: App) {
     if (b.brief) chats.setBrief(c.params.id, b.brief);
     return chats.view(chats.row(c.params.id));
   });
-  r.add("POST", "/api/chats/:id/interrupt", async (c) => (writableChat(must(c.viewer), c.params.id), await chats.interrupt(c.params.id), { ok: true }));
-  r.add("DELETE", "/api/chats/:id", (c) => (writableChat(must(c.viewer), c.params.id), chats.end(c.params.id), { ok: true }));
+  r.add("POST", "/api/chats/:id/interrupt", async (c) => (ownChat(must(c.viewer), c.params.id), await chats.interrupt(c.params.id), { ok: true }));
+  r.add("DELETE", "/api/chats/:id", (c) => (ownChat(must(c.viewer), c.params.id), chats.end(c.params.id), { ok: true }));
   r.add("GET", "/api/chats/:id/review", (c) => {
     ownChat(must(c.viewer), c.params.id);
     return db.all<{ id: number; at_seconds: number | null; text: string; kind: string; data: string | null }>("SELECT id, at_seconds, text, kind, data FROM review_items WHERE chat_id = ? ORDER BY id", c.params.id).map((i) => ({ id: i.id, atSeconds: i.at_seconds, text: i.text, kind: i.kind, data: json(i.data, null) }));
   });
-  r.add("GET", "/api/chats/:id/versions", (c) => (ownChat(must(c.viewer), c.params.id), docs.versions(c.params.id)));
-  r.add("POST", "/api/chats/:id/restore", async (c) => {
-    const v = must(c.viewer);
-    const chat = writableChat(v, c.params.id);
-    const version = Number((await body(c)).version);
-    if (!Number.isInteger(version) || version < 1) throw new HttpError(400, "Pick a version.");
-    const out = docs.restore(c.params.id, version);
-    // Going back a version says something didn't work. Memory sees it with the notes around it.
-    memory.signal({ memberId: v.id, chatId: chat.id, clientId: chat.client_id, kind: "restore", text: `Went back to version ${version} of the edit.` });
-    return out;
-  });
-  r.add("GET", "/api/chats/:id/outputs", (c) => (ownChat(must(c.viewer), c.params.id), docs.outputs(c.params.id)));
+  r.add("GET", "/api/chats/:id/outputs", (c) => (ownChat(must(c.viewer), c.params.id), outputsOf(c.params.id)));
   r.add("GET", "/api/chats/:id/out/:name", (c) => {
     const chat = ownChat(must(c.viewer), c.params.id);
     const path = join(chat.cwd, "out", basename(c.params.name));
@@ -711,22 +688,6 @@ export function buildRouter(app: App) {
 
   // ── Styles ───────────────────────────────────────────────────
 
-  r.add("POST", "/api/styles/learn", async (c) => {
-    const v = must(c.viewer);
-    const b = await body<{ hash?: string; hashes?: unknown; tags?: unknown; accountId?: string; locale?: string }>(c);
-    const hashes = Array.isArray(b.hashes) ? b.hashes.map((h) => str(h, "reference", 128)) : [str(b.hash, "reference", 128)];
-    for (const h of hashes) mustOpenFile(v, h);
-    const tags = Array.isArray(b.tags) ? b.tags.map((t) => (Array.isArray(t) ? t.filter((x): x is string => typeof x === "string") : [])) : [];
-    const accountId = b.accountId ?? pref(v, "account", accounts.firstFor(v.id) ?? "");
-    accounts.owned(v.id, accountId);
-    // The same video twice counts once, and keeps the marks it was given first.
-    const unique = hashes.map((h, i) => ({ h, t: tags[i] ?? [] })).filter((x, i, all) => all.findIndex((y) => y.h === x.h) === i);
-    return { job: styles.learn(v, unique.map((x) => x.h), accountId, b.locale, unique.map((x) => x.t)) };
-  });
-  r.add("POST", "/api/styles/mix", async (c) => {
-    const b = await body<{ name?: string; parts?: Record<string, string> }>(c);
-    return styles.mix(must(c.viewer), str(b.name, "name", 80), b.parts && typeof b.parts === "object" ? b.parts : {});
-  });
   r.add("GET", "/api/styles/:id/thumbnail", (c) => {
     const v = must(c.viewer);
     if (!styles.canUse(v.id, c.params.id)) throw new HttpError(404, "That style doesn't exist.");
@@ -738,28 +699,6 @@ export function buildRouter(app: App) {
   r.add("PATCH", "/api/styles/:id", async (c) => styles.update(must(c.viewer), c.params.id, await body(c)));
   r.add("DELETE", "/api/styles/:id", (c) => (styles.remove(must(c.viewer), c.params.id), { ok: true }));
   r.add("PUT", "/api/styles/:id/shares", async (c) => styles.share(must(c.viewer), c.params.id, grantsOf(await body(c))));
-
-  // ── Motion library ───────────────────────────────────────────
-
-  const KINDS = new Set<MotionKind>(["animation", "caption", "thumbnail"]);
-  r.add("GET", "/api/motion", (c) => {
-    const v = must(c.viewer);
-    const kind = c.query.get("kind") as MotionKind | null;
-    if (kind && !KINDS.has(kind)) throw new HttpError(400, "kind is animation, caption or thumbnail.");
-    const f = { kind: kind ?? undefined, operation: c.query.get("operation") ?? undefined, domain: c.query.get("domain") ?? undefined, technique: c.query.get("technique") ?? undefined, styleId: c.query.get("styleId") ?? undefined };
-    return { items: motion.list(v.id, f), taxonomy: motion.taxonomy(v.id) };
-  });
-  for (const which of ["loop", "poster", "strip"] as const) {
-    r.add("GET", `/api/motion/:id/${which}`, (c) => {
-      sendFile(c.req, c.res, motion.file(must(c.viewer).id, c.params.id, which), which === "loop" ? "video/mp4" : "image/jpeg", "private, max-age=86400");
-      return undefined;
-    });
-  }
-  r.add("PATCH", "/api/motion/:id", async (c) => motion.rename(must(c.viewer), c.params.id, str((await body(c)).name, "name", 80)));
-  r.add("DELETE", "/api/motion/:id", (c) => (motion.remove(must(c.viewer), c.params.id), { ok: true }));
-  r.add("PUT", "/api/motion/:id/shares", async (c) => motion.share(must(c.viewer), c.params.id, grantsOf(await body(c))));
-  r.add("POST", "/api/motion/terms/:id/approve", (c) => (motion.approveTerm(must(c.viewer), c.params.id), { ok: true }));
-  r.add("POST", "/api/motion/terms/:id/merge", async (c) => (motion.mergeTerm(must(c.viewer), c.params.id, str((await body(c)).into, "into", 64)), { ok: true }));
 
   r.add("POST", "/api/recipes", async (c) => {
     const b = await body<{ title: string; text: string }>(c);
@@ -784,13 +723,6 @@ export function buildRouter(app: App) {
 
   // ── Tools and packs ──────────────────────────────────────────
 
-  r.add("POST", "/api/tools/:kind", async (c) => {
-    const v = must(c.viewer);
-    if (!TOOL_KINDS.has(c.params.kind)) throw new HttpError(404, "There is no such tool.");
-    const b = await body<{ hash?: string }>(c);
-    mustOpenFile(v, str(b.hash, "file", 128));
-    return { job: jobs.add(`tool.${c.params.kind}`, b, { lane: c.params.kind === "transcribe" ? "light" : "heavy", priority: 4, owner: v.id }) };
-  });
   r.add("GET", "/api/packs", (c) => (must(c.viewer), packs.list()));
   r.add("POST", "/api/packs/:id/install", (c) => {
     const v = must(c.viewer);
@@ -833,6 +765,7 @@ export function buildRouter(app: App) {
     return {
       drive: await drive.status(), tailscale: await tailscaleStatus(), envato: { connected: db.setting(`m:${v.id}:envato`) === "on" },
       scrapecreators: { key: await secrets.has(scrapeKeyFor(v.id)), connected: db.setting(`m:${v.id}:scrapecreators`) === "on" },
+      resolve: { installed: !!resolveMcp(), connected: !!resolveMcp() && db.setting(`m:${v.id}:resolve`) === "on" },
     };
   });
   // Scrape Creators tools in chats are per person and need their key first.
@@ -894,6 +827,14 @@ export function buildRouter(app: App) {
     db.setSetting(`m:${v.id}:envato`, on ? "on" : "off");
     return { connected: on };
   });
+  // Resolve runs on this Mac, so it's offered only where Resolve Studio is installed.
+  r.add("POST", "/api/integrations/resolve", async (c) => {
+    const v = must(c.viewer);
+    const on = (await body(c)).on === true;
+    if (on && !resolveMcp()) throw new HttpError(400, "DaVinci Resolve Studio 21 or later isn't installed on this Mac. Its MCP server comes with it.");
+    db.setSetting(`m:${v.id}:resolve`, on ? "on" : "off");
+    return { connected: on };
+  });
   r.add("POST", "/api/integrations/drive", async (c) => {
     const b = await body<{ key: string; sharedDriveId: string }>(c);
     return drive.connect(must(c.viewer), str(b.key, "key file", 20_000), str(b.sharedDriveId, "Shared Drive id", 200));
@@ -919,10 +860,6 @@ export function buildRouter(app: App) {
       if (b.approvals !== "ask" && b.approvals !== "off") throw new HttpError(400, "Approvals are ask or off.");
       db.setSetting(`m:${v.id}:approvals`, b.approvals);
       if (b.approvals === "off") chats.allowPending({ ownerId: v.id });
-    }
-    if (b.auto_learn !== undefined) {
-      if (b.auto_learn !== "on" && b.auto_learn !== "off") throw new HttpError(400, "Learning references is on or off.");
-      db.setSetting(autoLearnKey(v.id), b.auto_learn);
     }
     if (b.usage_ceiling !== undefined) {
       const n = Number(b.usage_ceiling);

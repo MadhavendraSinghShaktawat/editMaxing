@@ -4,18 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Bus } from "../src/bus.ts";
-import { CONTINUE_PROMPT, MAX_RESTART_CONTINUATIONS, continuationText, recentRestarts } from "../src/claude/chat.ts";
+import { CONTINUE_PROMPT, MAX_RESTART_CONTINUATIONS, recentRestarts } from "../src/claude/chat.ts";
 import { Database } from "../src/db.ts";
 import { Jobs } from "../src/jobs.ts";
 
-test("a cut-off turn continues with T3 Code's wording, and lost Motion work is named", () => {
-  assert.equal(continuationText([]), CONTINUE_PROMPT);
+test("a cut-off turn continues with T3 Code's wording", () => {
   assert.match(CONTINUE_PROMPT, /^Continue where you left off\. Your last turn was cut short/);
-  const text = continuationText([{ description: "Build motion/briefs/ab12/brief.md" }, { description: "" }]);
-  assert.match(text, /^Note: Shifu Dojo restarted, and this background work was cancelled before it finished\./);
-  assert.match(text, /- subagent: Motion agent \(Build motion\/briefs\/ab12\/brief\.md\)/);
-  assert.ok(text.endsWith(CONTINUE_PROMPT));
-  assert.match(continuationText(Array.from({ length: 13 }, () => ({ description: "x" }))), /- and 3 more/);
 });
 
 test("a chat that keeps restarting stops continuing by itself after 3 times in 5 minutes", () => {

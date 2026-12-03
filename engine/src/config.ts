@@ -18,16 +18,15 @@ export const DIRS = {
   library: join(HOME, "library"),
   tmp: join(HOME, "tmp"),
   styles: join(HOME, "styles"),
-  motion: join(HOME, "motion"),
   /** Downloads in progress. Kept across restarts, so they continue instead of starting over. */
   partial: join(HOME, "partial"),
+  /** What the editing brain remembers: one folder per person and one per client. Never shared, never in the repo. */
+  minds: join(HOME, "minds"),
+  /** Turn-taking for heavy steps, so several edits can run at once without choking the Mac. */
+  locks: join(HOME, "locks"),
 };
 
-/** Styles the maintainers have chosen to share with everyone. Empty until one is added. */
-export const SHARED_STYLES = process.env.DOJO_SHARED_STYLES ?? join(ROOT, "library/styles");
 export const PLUGIN_DIR = process.env.DOJO_PLUGIN ?? join(ROOT, "library/plugin");
-export const MOTION_MODULES = join(DIRS.packs, "motion/node_modules");
-export const MOTION_PYTHON = join(DIRS.packs, "motion/.venv/bin");
 export const WEB_DIR = process.env.DOJO_WEB ?? join(ROOT, "dist");
 
 export function ensureDirs() {
@@ -57,11 +56,6 @@ export function nativeBin() {
   return options.find((p) => p && existsSync(p)) ?? null;
 }
 
-export const earshotPython = () => {
-  const p = join(DIRS.packs, "earshot/.venv/bin/python");
-  return existsSync(p) ? p : null;
-};
-
 /** The launchd label the engine runs under as a background service on macOS. */
 export const SERVICE_LABEL = "com.socialshifu.dojo.engine";
 /** Which build of the engine this is. The Mac app restarts an older engine after an update. */
@@ -74,3 +68,7 @@ export const ENGINE_BUILD = (() => {
 })();
 /** True when launchd runs the engine as the background service, rather than a person running it by hand. */
 export const AS_SERVICE = process.env.XPC_SERVICE_NAME === SERVICE_LABEL;
+
+/** DaVinci Resolve Studio 21+ ships its own MCP server inside the app. */
+const RESOLVE_MCP = ["/Applications/DaVinci Resolve/DaVinci Resolve.app/Contents/Applications/ResolveMCP", "/Applications/DaVinci Resolve.app/Contents/Applications/ResolveMCP"];
+export const resolveMcp = () => RESOLVE_MCP.find((p) => existsSync(p)) ?? null;

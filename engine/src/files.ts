@@ -99,28 +99,3 @@ export class Files {
     return this.register(hash, path, name, size);
   }
 }
-
-/** Memoizes expensive tool output by input hash, parameters and tool version. */
-export class ToolCache {
-  private db: Database;
-
-  constructor(db: Database) {
-    this.db = db;
-  }
-
-  get<T>(key: string) {
-    return json<T | null>(this.db.get<{ result: string }>("SELECT result FROM tool_cache WHERE key = ?", key)?.result, null);
-  }
-
-  set(key: string, value: unknown) {
-    this.db.run("INSERT OR REPLACE INTO tool_cache (key, result, created_at) VALUES (?, ?, ?)", key, JSON.stringify(value), Date.now());
-  }
-
-  async remember<T>(key: string, work: () => Promise<T>) {
-    const hit = this.get<T>(key);
-    if (hit !== null) return hit;
-    const value = await work();
-    this.set(key, value);
-    return value;
-  }
-}

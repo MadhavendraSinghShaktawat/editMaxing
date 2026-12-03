@@ -3,7 +3,7 @@ import { DOCK, Facing, STATIONS, Spot, StationId } from "../world/layout";
 import { findPath } from "../world/nav";
 import { Pose } from "../world3d/types";
 import { BROLL_PROMPTS, CHAT_NAMES, CREW_SEED, Mission, QUEUED_MISSIONS, STAGES, StageId, Thumb } from "./data";
-import { Account, Brief, ContextUsage, ChatStatus, ChatView, Client, Colleague, EngineDecision, EngineMessage, EngineStyle, EventType, Job, MotionItem, LibraryStats, LibraryView, Me, MemoryRule, Pack, Recipe, State, Studio, api, connect, leftOf } from "./engine";
+import { Account, Brief, ContextUsage, ChatStatus, ChatView, Client, Colleague, EngineDecision, EngineMessage, EngineStyle, EventType, Job, LibraryStats, LibraryView, Me, MemoryRule, Pack, Recipe, State, Studio, api, connect, leftOf } from "./engine";
 
 export type Activity = "working" | "walking" | "thinking" | "needs" | "coffee" | "chatting" | "celebrating" | "resting" | "stuck" | "waiting";
 
@@ -26,8 +26,6 @@ export type Message = {
   error?: boolean;
   /** A lesson memory wants to keep, waiting for one tap. */
   memory?: { ruleId: string; clientId: string | null };
-  /** On "started the Motion agent": the agent's own chat, to watch it. */
-  childId?: string;
   /** A context compaction, shown as a divider: running, then the tokens before and after. */
   compaction?: { status: "running" | "done" | "failed"; before?: number; after?: number; error?: string };
 };
@@ -41,8 +39,6 @@ export type Attachment = {
   duration?: number;
   thumb?: string;
   hash?: string;
-  /** What a reference is for: editing, motion, explainer, captions, sound. None means all of it. */
-  tags?: string[];
 };
 
 export type Editor = {
@@ -83,13 +79,12 @@ export type Editor = {
   /** The last context-window reading, for the meter and the Compact chip. */
   context?: ContextUsage | null;
   /** Set when another chat started this agent. Such a chat is read-only. */
-  parentId?: string | null;
 };
 
 export const MAX_EDITORS = 8;
 
 const ACTIVITY: Record<ChatStatus, Activity> = { idle: "waiting", working: "working", thinking: "thinking", needs: "needs", stuck: "stuck", resting: "resting" };
-const STAGE_INDEX: Record<string, number> = { cutting: 1, broll: 2, captions: 3, graphics: 4, sound: 5, review: 7 };
+const STAGE_INDEX: Record<string, number> = { planning: 0, cutting: 1, broll: 2, captions: 3, graphics: 4, sound: 5, review: 7 };
 const POSE: Partial<Record<StationId, Pose>> = { library: "read", render: "watch", review: "watch" };
 
 export type Theme = "day" | "evening" | "night";
@@ -132,9 +127,6 @@ class Store {
   live = !new URLSearchParams(location.search).has("demo");
   online = false;
   accounts: Account[] = [];
-  motion: MotionItem[] = [];
-  /** Bumped when the Motion library or its taxonomy changes, so open boards reload. */
-  motionVersion = 0;
   styles: EngineStyle[] = [];
   recipes: Recipe[] = [];
   memory: MemoryRule[] = [];
@@ -202,20 +194,12 @@ class Store {
     });
   }
 
-  /** Reloads the Motion library and styles, whose thumbnails come from it. */
-  async refreshMotion() {
-    await this.refresh();
-    this.motionVersion++;
-    this.emit();
-  }
-
   /** Runs on every connect, so a reconnect also heals anything missed while offline. */
   async refresh() {
     try {
       const s = await api<State>("GET", "/api/state");
       this.online = true;
       this.accounts = s.accounts;
-      this.motion = s.motion ?? [];
       this.styles = s.styles;
       this.recipes = s.recipes;
       this.memory = s.memory;
@@ -284,7 +268,6 @@ class Store {
     e.model = c.model;
     e.effort = c.effort ?? "";
     e.context = c.context ?? null;
-    e.parentId = c.parentId ?? null;
     e.accountId = c.accountId;
     e.status = c.status;
     if (c.stage) e.stage = STAGE_INDEX[c.stage] ?? e.stage;
@@ -313,7 +296,6 @@ class Store {
     const from = m.role === "user" ? "user" : m.role === "system" ? "system" : "editor";
     const out: Message = { id: m.id, from, text: m.text };
     if (m.kind === "tool") out.tool = m.text;
-    if (typeof d.childId === "string") out.childId = d.childId;
     if (m.kind === "memory.suggest" && typeof d.ruleId === "string") out.memory = { ruleId: d.ruleId, clientId: (d.clientId as string | null) ?? null };
     if (m.kind === "error") out.error = true;
     if (m.kind === "compaction") out.compaction = d as NonNullable<Message["compaction"]>;
@@ -418,21 +400,6 @@ class Store {
       }
       case "style.removed":
         this.styles = this.styles.filter((o) => o.id !== (data as { id: string }).id);
-        break;
-      case "motion": {
-        // A whole harvest only says which style it came from, so the list is fetched again.
-        const v = data as MotionItem | { styleId: string };
-        if ("kind" in v) this.motion = [v, ...this.motion.filter((o) => o.id !== v.id)];
-        else void this.refreshMotion();
-        this.motionVersion++;
-        break;
-      }
-      case "motion.removed":
-        this.motion = this.motion.filter((o) => o.id !== (data as { id: string }).id);
-        this.motionVersion++;
-        break;
-      case "motion.taxonomy":
-        this.motionVersion++;
         break;
       case "recipe":
         this.recipes = [...this.recipes, data as Recipe];
@@ -589,7 +556,7 @@ class Store {
       void this.createChat();
       return null;
     }
-    if (this.editors.filter((x) => !x.parentId).length >= MAX_EDITORS) {
+    if (this.editors.length >= MAX_EDITORS) {
       this.toast = { text: `Your studio is full. End a chat to make room for another editor.`, id: uid() };
       this.emit();
       return null;
@@ -736,7 +703,7 @@ class Store {
     const e = this.editors.find((v) => v.id === editorId);
     if (!e || (!text.trim() && !attachments.length)) return;
     if (this.live) {
-      void this.attempt(() => api("POST", `/api/chats/${editorId}/messages`, { text, attachments: attachments.map((a) => ({ hash: a.hash, role: a.role, tags: a.tags })), compactFirst: options.compactFirst === true }));
+      void this.attempt(() => api("POST", `/api/chats/${editorId}/messages`, { text, attachments: attachments.map((a) => ({ hash: a.hash, role: a.role })), compactFirst: options.compactFirst === true }));
       return;
     }
     e.messages.push({ id: uid(), from: "user", text, attachments });

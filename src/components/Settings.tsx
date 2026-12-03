@@ -1,7 +1,7 @@
 import { ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { startRegistration } from "@simplewebauthn/browser";
 import { ArrowLeft, Brain, Check, Copy, Download, ExternalLink, Eye, Fingerprint, HardDrive, Laptop, Link2, LogOut, Monitor, Plug, Plus, Server, Share2, Trash2, UserRound, Users, Wifi } from "lucide-react";
-import { Account, Client, EngineStyle, Grant, LibraryView, MemoryRule, MemoryScope, MotionItem, Role, StudioMode, api, isAdmin } from "../sim/engine";
+import { Account, Client, EngineStyle, Grant, LibraryView, MemoryRule, MemoryScope, Role, StudioMode, api, isAdmin } from "../sim/engine";
 import { store, useStore } from "../sim/store";
 import { PackButton } from "./Modals";
 import { ShareEditor, sharedLabel } from "./Share";
@@ -158,9 +158,6 @@ function MyAccount() {
         <SettingRow title="Ask before risky steps" meta={s.settings.approvals === "off" ? "Editors don't ask. Changes to your original footage still do." : "Editors ask before unfamiliar commands and changes outside the video."}>
           <Segmented label="Ask before risky steps" value={s.settings.approvals ?? "ask"} onChange={(v) => void s.attempt(async () => { await api("POST", "/api/settings", { approvals: v }); await s.refresh(); })} options={[{ id: "ask", label: "Ask" }, { id: "off", label: "Don't ask" }]} />
         </SettingRow>
-        <SettingRow title="Learn shared references" meta="New references in chats become styles and saved motion. Known ones are reused.">
-          <Segmented label="Learn shared references" value={s.settings.autoLearn === false ? "off" : "on"} onChange={(v) => void s.attempt(async () => { await api("POST", "/api/settings", { auto_learn: v }); await s.refresh(); })} options={[{ id: "on", label: "On" }, { id: "off", label: "Off" }]} />
-        </SettingRow>
         <SettingRow title="Pause background work at" meta="Library analysis and learning wait past this share of your 5-hour limit.">
           <Select className="sm" label="Usage ceiling" value={String(s.settings.usageCeiling ?? 85)} onChange={(v) => void s.attempt(async () => { await api("POST", "/api/settings", { usage_ceiling: v }); await s.refresh(); })}>
             {[60, 70, 80, 85, 90, 95].map((n) => <option key={n} value={n}>{n}%</option>)}
@@ -215,7 +212,7 @@ function MyAccount() {
       )}
 
       <Group title="Data">
-        <SettingRow title="Export my work" meta="Chats, renders, memory, styles, saved motion and recipes.">
+        <SettingRow title="Export my work" meta="Chats, renders, memory, styles and recipes.">
           <a className="ui-btn v-secondary sm" href="/api/me/export" download><Download size={13} /><span>Export</span></a>
         </SettingRow>
         {hub && !me?.local && (
@@ -432,10 +429,8 @@ function SharingSection({ go }: { go: (s: Section) => void }) {
   }
   const shareLibrary = (l: LibraryView, grants: Grant[]) => void s.attempt(async () => { await api("PUT", `/api/libraries/${l.id}/shares`, { grants }); await s.refresh(); setOpen(null); s.notify(grants.length ? `${l.name} shared` : `${l.name} is private`); });
   const shareStyle = (v: EngineStyle, grants: Grant[]) => void s.attempt(async () => { await api("PUT", `/api/styles/${v.id}/shares`, { grants }); await s.refresh(); setOpen(null); });
-  const shareMotion = (v: MotionItem, grants: Grant[]) => void s.attempt(async () => { await api("PUT", `/api/motion/${v.id}/shares`, { grants }); await s.refreshMotion(); setOpen(null); });
-  const motion = s.motion.filter((v) => v.access === "own");
   const toggle = (id: string) => <Button size="sm" variant={open === id ? "ghost" : "secondary"} icon={open === id ? undefined : <Share2 size={13} />} onClick={() => setOpen(open === id ? null : id)}>{open === id ? "Close" : "Share"}</Button>;
-  const shared = [...s.libraries.filter((l) => l.access !== "own"), ...s.styles.filter((v) => v.access === "use" || v.access === "edit"), ...s.motion.filter((v) => v.access !== "own")];
+  const shared = [...s.libraries.filter((l) => l.access !== "own"), ...s.styles.filter((v) => v.access === "use" || v.access === "edit")];
   return (
     <Page title="Sharing" description="Private until you share. Picks still follow each person's taste.">
       <Group title="My libraries">
@@ -455,18 +450,9 @@ function SharingSection({ go }: { go: (s: Section) => void }) {
         ))}
         {!styles.length && <None text="No styles yet" />}
       </Group>
-      <Group title="My motion">
-        {motion.map((v) => (
-          <div key={v.id}>
-            <SettingRow title={v.name} meta={<Meta parts={[v.kind === "animation" ? v.technique?.label ?? "Animation" : v.kind === "caption" ? "Caption preset" : "Thumbnail", v.styleName, sharedLabel(v.sharedWith, names)]} />}>{toggle(v.id)}</SettingRow>
-            {open === v.id && <ShareEditor kind="motion" grants={v.sharedWith} onSave={(g) => shareMotion(v, g)} onCancel={() => setOpen(null)} />}
-          </div>
-        ))}
-        {!motion.length && <None text="Nothing saved yet" />}
-      </Group>
       <Group title="Shared with me">
         {shared.map((x) => (
-          <SettingRow key={x.id} title={x.name} meta={<Meta parts={["clips" in x ? "Library" : "kind" in x ? "Motion" : "Style", names.get(x.ownerId ?? "") ?? "Colleague"]} />}>
+          <SettingRow key={x.id} title={x.name} meta={<Meta parts={["clips" in x ? "Library" : "Style", names.get(x.ownerId ?? "") ?? "Colleague"]} />}>
             <Badge>{x.access === "use" ? "Can use" : x.access === "add" ? "Can add" : "Can edit"}</Badge>
           </SettingRow>
         ))}
@@ -482,6 +468,7 @@ type Integrations = {
   drive: { connected: boolean; sharedDriveId: string | null; driveName: string | null };
   envato: { connected: boolean };
   scrapecreators: { key: boolean; connected: boolean };
+  resolve: { installed: boolean; connected: boolean };
   tailscale: { installed: false } | { installed: true; running: boolean; state: string; name: string | null; address: string | null; serving: boolean };
 };
 
@@ -512,6 +499,11 @@ function IntegrationsSection() {
     } finally {
       setEnvatoBusy(false);
     }
+  });
+  const resolveTools = (on: boolean) => void s.attempt(async () => {
+    await api("POST", "/api/integrations/resolve", { on });
+    s.notify(on ? "DaVinci Resolve connected for new chats" : "DaVinci Resolve disconnected");
+    load();
   });
   const scrapeTools = (on: boolean) => void s.attempt(async () => {
     await api("POST", "/api/integrations/scrapecreators", { on });
@@ -545,6 +537,17 @@ function IntegrationsSection() {
             onRemove={() => void s.attempt(async () => { await api("DELETE", `/api/keys/${k.id}`); await s.refresh(); })}
           />
         ))}
+      </Group>
+
+      <Group title="DaVinci Resolve">
+        <SettingRow
+          title={<>DaVinci Resolve {info?.resolve.connected && <Badge tone="ok">Connected</Badge>}</>}
+          meta={!info?.resolve.installed ? "Needs DaVinci Resolve Studio 21 or later on this Mac." : info.resolve.connected ? "Finished edits open in a new Resolve project, graded to the reference. New chats only." : "Open finished edits in Resolve and grade them to match the reference."}
+        >
+          {info?.resolve.connected
+            ? <Confirm confirm="Disconnect" onConfirm={() => resolveTools(false)}>Disconnect</Confirm>
+            : <Button size="sm" variant="primary" disabled={!info?.resolve.installed} onClick={() => resolveTools(true)}>Connect</Button>}
+        </SettingRow>
       </Group>
 
       <Group title="Envato Elements">
@@ -617,7 +620,7 @@ function IntegrationsSection() {
         )}
       </Group>
 
-      <Group title="Tool packs">
+      <Group title="Setup">
         {s.packs.map((p) => (
           <SettingRow key={p.id} title={<>{p.name} {p.installed && <Badge tone="ok">Installed</Badge>}</>} meta={<Meta parts={[p.about, p.size]} />}>
             {!p.installed && manage && <PackButton id={p.id} name={p.name} />}
@@ -800,7 +803,6 @@ type UserView = {
   styles: EngineStyle[];
   memory: MemoryRule[];
   libraries: LibraryView[];
-  motion: MotionItem[];
   recipes: { id: string; title: string; text: string; uses: number }[];
   usage: Pick<Account, "id" | "label" | "kind" | "email" | "plan" | "signedIn" | "limits" | "limitsAt">[];
   devices: { id: string; device: string | null; lastSeenAt: number }[];
@@ -889,11 +891,6 @@ function UsersSection() {
           <Group title={`Styles · ${user.styles.length}`}>
             {user.styles.map((v) => <SettingRow key={v.id} title={v.name} meta={v.status === "draft" ? "Draft" : "Approved"}>{del("Delete", `styles/${v.id}`)}</SettingRow>)}
             {!user.styles.length && <None text="No styles" />}
-          </Group>
-
-          <Group title={`Motion · ${user.motion.length}`}>
-            {user.motion.map((v) => <SettingRow key={v.id} title={v.name} meta={<Meta parts={[v.kind === "animation" ? v.technique?.label ?? "Animation" : v.kind === "caption" ? "Caption preset" : "Thumbnail", v.styleName]} />}>{del("Delete", `motion/${v.id}`)}</SettingRow>)}
-            {!user.motion.length && <None text="Nothing saved" />}
           </Group>
 
           <Group title={`Libraries · ${user.libraries.length}`}>
