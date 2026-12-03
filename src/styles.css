@@ -2069,6 +2069,7 @@ button:disabled {
 }
 
 /* Engine-connected surfaces */
+
 .render-card { border: 1px solid var(--line, rgba(0,0,0,.1)); border-radius: 14px; overflow: hidden; background: var(--panel, #fff); }
 .render-card video { display: block; width: 100%; max-height: 240px; background: #000; }
 .render-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px 4px; font-size: 13px; }
@@ -2243,7 +2244,3 @@ button.card { text-align: left; font: inherit; color: inherit; cursor: pointer; 
 .decision.perm .perm-foot { display: block; margin-top: 8px; color: var(--text-3, #888); font-size: 11.5px; line-height: 1.4; }
 
 /* ── A spawned agent's chat: watch only ─────────────────────── */
-.spawned-by { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 12px 8px; padding: 8px 8px 8px 12px; border-radius: 12px; background: var(--well, rgba(127,127,127,.12)); color: var(--text-2, #aaa); font-size: 12.5px; box-shadow: inset 0 0 0 1px var(--line); }
-.spawned-by b { color: var(--text); font-weight: 600; }
-.spawned-by button { flex: none; padding: 6px 10px; border: 0; border-radius: 8px; background: var(--surface, rgba(255,255,255,.06)); color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
-.msg-tool-link { margin-left: auto; padding: 2px 8px; border: 0; border-radius: 6px; background: var(--well, rgba(127,127,127,.14)); color: var(--text); font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; }

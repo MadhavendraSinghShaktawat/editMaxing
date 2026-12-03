@@ -1,11 +1,9 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, Bolt, ChevronDown, Clapperboard, Download, ExternalLink, Film, FileText, KeyRound, Link2, Loader2, LogOut, Move3d, Plus, RefreshCw, Scissors, Search, Send, Smartphone, Sparkles, Trash2, Type, UploadCloud, Wand2, X } from "lucide-react";
-import { TOOLS } from "../sim/data";
-import { EngineStyle, Job, STYLE_AREAS, StoredFile, StyleRule, api, resetLabel, uploadFile } from "../sim/engine";
+import { ArrowLeft, ChevronDown, Clapperboard, Download, ExternalLink, Film, FileText, KeyRound, Link2, Loader2, LogOut, Plus, RefreshCw, Search, Send, Sparkles, Trash2, UploadCloud, X } from "lucide-react";
+import { EngineStyle, Job, api, resetLabel, uploadFile } from "../sim/engine";
 import { store, useStore } from "../sim/store";
 import { LinkInput, Pending, formatSize, formatTime, useAttachments } from "./Attach";
 import { BoardId } from "./Hud";
-import { MotionBoard, MotionPreview } from "./Motion";
 import { ModelPicker } from "./ModelPicker";
 import { SettingsBoard } from "./Settings";
 import { Badge, Button, Confirm, Dropzone, EmptyState, FileButton, IconButton, Item, Meta, Modal, Progress, Segmented, Select } from "./ui";
@@ -45,23 +43,10 @@ function FileItem({ a, onRemove, children }: { a: Pending; onRemove: (id: string
   );
 }
 
-/** What a reference is for. None picked means the editor studies all of it. */
-const REFERENCE_TAGS: { id: string; label: string }[] = [
-  { id: "editing", label: "Editing" }, { id: "motion", label: "Motion graphics" }, { id: "explainer", label: "Explainer graphics" }, { id: "captions", label: "Captions" }, { id: "sound", label: "Sound" },
-];
+/** The style of the last video started here, so the usual case needs no pick at all. */
+const LAST_STYLE = "dojo:last-style";
 
-function TagChips({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
-  return (
-    <div className="ui-chips ref-tags" role="group" aria-label="Use this reference for">
-      {REFERENCE_TAGS.map((t) => {
-        const on = value.includes(t.id);
-        return <button key={t.id} type="button" aria-pressed={on} className={`ui-chip sm ${on ? "is-on" : ""}`} onClick={() => onChange(on ? value.filter((v) => v !== t.id) : [...value, t.id])}>{t.label}</button>;
-      })}
-    </div>
-  );
-}
-
-type VideoDraft = { v: 1; footage: Pending[]; refs: Pending[]; prompt: string; script: string | null; styleId: string | null; clientId: string; locale: string; accountId: string; model: { model: string; effort: string } };
+type VideoDraft = { v: 1; footage: Pending[]; refs: Pending[]; prompt: string; script: string | null; styleId: string | null; clientId: string; locale: string; accountId: string; model: { model: string; effort: string }; storyboard?: boolean };
 
 // ── New video ──────────────────────────────────────────────────
 
@@ -87,8 +72,10 @@ export function NewMission({ onClose }: { onClose: () => void }) {
   const clips = footage.ready();
   // A clip that failed doesn't block the start; the rest still go to the editor.
   const footageBusy = footage.items.some((x) => !x.error && x.progress < 1);
-  const canStart = !!video && !footageBusy && !refs.busy && !reading;
   const reference = refs.ready();
+  // Every video follows a style: one already taught, or a new one learned from a reference.
+  const hasStyle = styleId !== null || reference.length > 0;
+  const canStart = !!video && !footageBusy && !refs.busy && !reading && hasStyle;
   const readScript = (f: File) => void s.attempt(async () => {
     setReading(true);
     try {
@@ -113,6 +100,13 @@ export function NewMission({ onClose }: { onClose: () => void }) {
         if (draft.accountId && s.accounts.some((a) => a.id === draft.accountId)) setAccountId(draft.accountId);
         if (draft.model?.model) setModel(draft.model);
         setRestored(!!(draft.footage?.length || draft.refs?.length || draft.prompt || draft.script));
+      } else {
+        try {
+          const last = localStorage.getItem(LAST_STYLE);
+          if (last && s.styles.some((x) => x.id === last)) setStyleId(last);
+        } catch {
+          // Private window. Nothing is preselected.
+        }
       }
     }).catch(() => {}).finally(() => setLoaded(true));
     // Runs once, when the window opens.
@@ -149,10 +143,15 @@ export function NewMission({ onClose }: { onClose: () => void }) {
     const firstLine = ask.split("\n")[0].trim();
     const title = (firstLine.length > 3 ? firstLine : video.name.replace(/\.[^.]+$/, "").replace(/[-_]/g, " ")).slice(0, 60);
     const many = clips.length > 1 ? `There are ${clips.length} raw clips. Read them all, then build the best story from the strongest takes${script?.trim() ? ", following my script" : ""}.` : "";
-    const refNote = reference.length > 1 ? `Use the ${reference.length} attached references. Take each part from the reference marked for it; study unmarked ones for everything.` : reference.length ? "Match the attached reference." : "";
+    const refNote = reference.length > 1 ? `Use the ${reference.length} attached references.` : reference.length ? "Match the attached reference." : "";
     const text = [ask || "Edit this video.", many, refNote].filter(Boolean).join("\n\n");
     // References go first: they shape every decision, so they must never be the ones left out.
-    void s.startVideo({ title, styleId, locale, script: script?.trim() || undefined }, text, [...reference, ...clips], { accountId, ...model, clientId: clientId || null });
+    try {
+      if (styleId) localStorage.setItem(LAST_STYLE, styleId);
+    } catch {
+      // Private window. The style just isn't remembered.
+    }
+    void s.startVideo({ title, styleId, script: script?.trim() || undefined }, text, [...reference, ...clips], { accountId, ...model, clientId: clientId || null });
     onClose();
   };
 
@@ -164,11 +163,6 @@ export function NewMission({ onClose }: { onClose: () => void }) {
       footer={
         <>
           <div className="ui-grow">
-            <Select className="sm" label="Spoken language" value={locale} onChange={setLocale}>
-              <option value="en-US">English</option>
-              <option value="en-IN">English (India)</option>
-              <option value="hi-IN">Hindi</option>
-            </Select>
             {myClients.length > 0 && (
               <Select className="sm" label="Client" value={clientId} onChange={setClientId}>
                 <option value="">No client</option>
@@ -204,19 +198,17 @@ export function NewMission({ onClose }: { onClose: () => void }) {
         <div className="ui-field">
           <span className="ui-field-label">Style</span>
           <div className="ui-cards" role="radiogroup" aria-label="Style">
-            <StyleOption on={styleId === null} name="None" note="The editor decides" onClick={() => setStyleId(null)} />
+            <StyleOption on={styleId === null} name="New style" note="Learned from your reference" onClick={() => setStyleId(null)} />
             {styles.map((c) => <StyleOption key={c.id} on={styleId === c.id} name={c.name} note={styleSource(c, owner)} colors={c.card.colors} thumbnail={c.thumbnail} onClick={() => setStyleId(c.id)} />)}
           </div>
         </div>
 
         <div className="ui-field">
-          <span className="ui-field-label">Reference videos<em>Optional</em></span>
+          <span className="ui-field-label">Reference videos<em>{styleId === null ? "Needed for a new style" : "Optional"}</em></span>
           {refs.items.length > 0 && (
             <div className="ui-list nm-ref">
               {refs.items.map((a) => (
-                <FileItem key={a.id} a={a} onRemove={refs.remove}>
-                  {!a.error && <TagChips value={a.tags ?? []} onChange={(t) => refs.setTags(a.id, t)} />}
-                </FileItem>
+                <FileItem key={a.id} a={a} onRemove={refs.remove} />
               ))}
             </div>
           )}
@@ -250,7 +242,7 @@ export function NewMission({ onClose }: { onClose: () => void }) {
             onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); go(); } }}
           />
           <div className="nm-prompt-foot">
-            <span>{canStart ? "⌘ Enter to start" : video ? "Waiting for uploads…" : "Add your video first"}</span>
+            <span>{canStart ? "⌘ Enter to start" : !video ? "Add your video first" : !hasStyle && !refs.busy ? "Pick a style, or add a reference" : "Waiting for uploads…"}</span>
             <IconButton label="Start edit" disabled={!canStart} onClick={go}><Send size={15} /></IconButton>
           </div>
         </div>
@@ -260,7 +252,7 @@ export function NewMission({ onClose }: { onClose: () => void }) {
 }
 
 /** Where a style came from, in a few words. */
-const styleSource = (c: EngineStyle, owner: (id?: string | null) => string) => (c.access === "repo" ? `Shared${c.author ? ` by ${c.author}` : ""}` : c.access === "use" || c.access === "edit" ? `From ${owner(c.ownerId)}` : "Your style");
+const styleSource = (c: EngineStyle, owner: (id?: string | null) => string) => (c.access === "use" || c.access === "edit" ? `From ${owner(c.ownerId)}` : "Your style");
 
 function StyleOption({ on, name, note, colors, thumbnail, onClick }: { on: boolean; name: string; note: string; colors?: string[]; thumbnail?: string | null; onClick: () => void }) {
   return (
@@ -450,215 +442,58 @@ function LoginCode({ id }: { id: string }) {
 
 // ── Styles ─────────────────────────────────────────────────────
 
-function Rules({ rules }: { rules?: StyleRule[] }) {
-  if (!rules?.length) return null;
-  return (
-    <div className="ui-group-card">
-      {rules.map((r) => (
-        <div key={r.rule} className="sd-rule">
-          <span>{r.rule}</span>
-          {r.evidence && <small>{r.evidence.map((e) => `${e.ref ? `Video ${e.ref} ` : ""}${formatTime(e.at)}`).join(", ")}{r.confidence ? ` · ${r.confidence}` : ""}</small>}
-        </div>
-      ))}
-    </div>
-  );
-}
-
 function Swatch({ colors, className = "" }: { colors?: string[]; className?: string }) {
   return <span className={`ui-swatch ${className}`}>{colors?.slice(0, 3).map((v) => <i key={v} style={{ background: v }} />)}</span>;
 }
 
-function StylesBoard({ onClose, onMotion }: { onClose: () => void; onMotion: () => void }) {
+/** Every style this person taught or was given. A style is taught in one place: a new video with a reference. */
+function StylesBoard({ onClose }: { onClose: () => void }) {
   const s = useStore();
   const [open, setOpen] = useState<string | null>(null);
-  const [job, setJob] = useState<string | null>(null);
-  const [panel, setPanel] = useState<"learn" | "mix" | null>(null);
   const owner = (id?: string | null) => s.members.find((m) => m.id === id)?.name ?? "a colleague";
-  const running = job ? s.jobs.get(job) : null;
   const shown = s.styles.find((v) => v.id === open);
-  const mixable = s.styles.filter((v) => v.status === "approved");
-  const learn = (variant: "primary" | "secondary") => <Button variant={variant} size="sm" icon={<Plus size={15} />} onClick={() => setPanel("learn")}>New style</Button>;
 
   if (shown) {
-    const areas = STYLE_AREAS.filter(([id]) => shown.card[id]?.summary);
-    const source = styleSource(shown, owner);
-    const saved = s.motion.filter((v) => v.styleId === shown.id);
-    const animations = saved.filter((v) => v.kind === "animation");
-    const caption = saved.find((v) => v.kind === "caption");
     return (
       <Modal
         title="Styles"
         onClose={onClose}
-        size="lg"
         footer={
           <>
             <div className="ui-grow"><Button variant="ghost" icon={<ArrowLeft size={15} />} onClick={() => setOpen(null)}>All styles</Button></div>
             {shown.access === "own" && <Confirm size="md" icon={<Trash2 size={15} />} confirm="Delete style" onConfirm={() => { void s.attempt(() => api("DELETE", `/api/styles/${shown.id}`)); setOpen(null); }}>Delete</Confirm>}
-            {shown.status === "draft" && (shown.access === "own" || shown.access === "edit") && <Button variant="primary" onClick={() => void s.attempt(() => api("PATCH", `/api/styles/${shown.id}`, { status: "approved" }))}>Approve</Button>}
           </>
         }
       >
         <div className="sd-head">
           {shown.thumbnail ? <img className="st-thumb" src={shown.thumbnail} alt={`${shown.name} thumbnail`} /> : <Swatch colors={shown.card.colors} />}
           <div>
-            <h3>{shown.name} {shown.status === "draft" && <Badge tone="warn">Draft</Badge>}</h3>
-            <p><Meta parts={[source, shown.access === "own" && shown.shared ? "Shared" : null]} /></p>
+            <h3>{shown.name}</h3>
+            <p><Meta parts={[styleSource(shown, owner), shown.access === "own" && shown.shared ? "Shared" : null]} /></p>
           </div>
         </div>
         {shown.card.summary && <p className="sd-summary">{shown.card.summary}</p>}
-        <div className="ui-stack">
-          {(animations.length > 0 || caption) && (
-            <section className="ui-group">
-              <div className="ui-group-head"><h3>Saved from the reference</h3><Button size="sm" variant="ghost" onClick={onMotion}>Motion library</Button></div>
-              <div className="mo-grid sm">
-                {caption && <div className="mo-card static"><MotionPreview item={caption} /><span className="mo-card-body"><b>Captions</b><small>{String((caption.card.captions as { fontFeel?: string } | undefined)?.fontFeel ?? "Caption preset")}</small></span></div>}
-                {animations.map((v) => <div key={v.id} className="mo-card static"><MotionPreview item={v} /><span className="mo-card-body"><b>{v.name}</b><small>{[v.operation?.label, v.technique?.label].filter(Boolean).join(" → ")}</small></span></div>)}
-              </div>
-            </section>
-          )}
-          {areas.length ? areas.map(([id, label]) => (
-            <section key={id} className="ui-group">
-              <div className="ui-group-head"><h3>{label}</h3>{shown.card[id]!.from && <small className="t-muted">From {shown.card[id]!.from}</small>}</div>
-              {shown.card[id]!.summary && <p className="sd-summary" style={{ margin: "0 4px 10px", fontSize: 13 }}>{shown.card[id]!.summary}</p>}
-              <Rules rules={shown.card[id]!.rules} />
-            </section>
-          )) : <Rules rules={shown.card.rules} />}
-          {!!shown.card.anyPerson?.length && <Disclosure title="On other people's footage" items={shown.card.anyPerson} />}
-          {!!shown.card.unsure?.length && <Disclosure title="Not confirmed" items={shown.card.unsure} />}
-          {!!shown.card.rejected?.length && <Disclosure title="Dropped by evidence check" items={shown.card.rejected.map((u) => `${u.rule}: ${u.reason}`)} />}
-        </div>
       </Modal>
     );
   }
 
   return (
-    <Modal title="Styles" description="Learned from reference videos." onClose={onClose} size="lg">
-      <div className="ui-stack">
-        {running && <div className="ui-list"><JobItem job={running} /></div>}
-        {s.styles.length ? (
-          <>
-            <div className="ui-toolbar">
-              <span>{s.styles.length} {s.styles.length === 1 ? "style" : "styles"}</span>
-              <div className="ui-inline">
-                {mixable.length >= 2 && <Button variant="ghost" size="sm" onClick={() => setPanel("mix")}>Mix styles</Button>}
-                {learn("primary")}
-              </div>
-            </div>
-            {panel === "learn" && <NewStylePanel onStarted={(id) => { setJob(id); setPanel(null); }} onCancel={() => setPanel(null)} />}
-            {panel === "mix" && <MixStylesPanel styles={mixable} onDone={(id) => { setPanel(null); setOpen(id); }} onCancel={() => setPanel(null)} />}
-            <div className="ui-cards wide">
-              {s.styles.map((c) => (
-                <button key={c.id} type="button" className="ui-card" onClick={() => setOpen(c.id)}>
-                  {c.thumbnail ? <img className="st-thumb" src={c.thumbnail} alt="" loading="lazy" /> : <Swatch colors={c.card.colors} />}
-                  <b>{c.name}</b>
-                  <small>{c.status === "draft" ? <span className="t-warn">Draft</span> : styleSource(c, owner)}</small>
-                  {c.card.summary && <p>{c.card.summary}</p>}
-                </button>
-              ))}
-            </div>
-          </>
-        ) : (
-          !running && (panel === "learn"
-            ? <NewStylePanel onStarted={(id) => { setJob(id); setPanel(null); }} onCancel={() => setPanel(null)} />
-            : <EmptyState art="grid" title="No styles yet" text="Add reference videos and Claude learns their style." action={learn("primary")} />)
-        )}
-      </div>
-    </Modal>
-  );
-}
-
-/**
- * Learn a style from one or more reference videos. Several become one blended style; marks say
- * what to take from each. What's added is kept as a draft until the style starts learning.
- */
-function NewStylePanel({ onStarted, onCancel }: { onStarted: (job: string) => void; onCancel: () => void }) {
-  const s = useStore();
-  const refs = useAttachments("reference");
-  const [loaded, setLoaded] = useState(false);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    void api<{ draft: { v: 1; refs: Pending[] } | null }>("GET", "/api/drafts/new-style").then(({ draft }) => draft?.v === 1 && refs.restore(draft.refs ?? [])).catch(() => {}).finally(() => setLoaded(true));
-    // Runs once, when the panel opens.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const snapshot = JSON.stringify(refs.snapshot());
-  useEffect(() => {
-    if (!loaded) return;
-    const list = JSON.parse(snapshot) as Pending[];
-    const t = window.setTimeout(() => void (list.length ? api("PUT", "/api/drafts/new-style", { draft: { v: 1, refs: list } }) : api("DELETE", "/api/drafts/new-style")).catch(() => {}), 500);
-    return () => window.clearTimeout(t);
-  }, [snapshot, loaded]);
-  const ready = refs.ready();
-  const start = () => void s.attempt(async () => {
-    setBusy(true);
-    try {
-      const r = await api<{ job: string }>("POST", "/api/styles/learn", { hashes: ready.map((x) => x.hash), tags: ready.map((x) => x.tags ?? []), accountId: s.settings.account });
-      await api("DELETE", "/api/drafts/new-style").catch(() => {});
-      onStarted(r.job);
-    } finally {
-      setBusy(false);
-    }
-  });
-  return (
-    <section className="ui-group st-panel ui-pop">
-      <div className="ui-group-head"><h3>New style</h3>{ready.length > 1 && <small className="t-muted">{ready.length} videos → one style</small>}</div>
-      {refs.items.length > 0 && (
-        <div className="ui-list nm-ref">
-          {refs.items.map((a) => (
-            <FileItem key={a.id} a={a} onRemove={refs.remove}>
-              {!a.error && refs.items.length > 1 && <TagChips value={a.tags ?? []} onChange={(t) => refs.setTags(a.id, t)} />}
-            </FileItem>
+    <Modal title="Styles" description="Looks you taught from a reference." onClose={onClose} size="lg">
+      {s.styles.length ? (
+        <div className="ui-cards wide">
+          {s.styles.map((c) => (
+            <button key={c.id} type="button" className="ui-card" onClick={() => setOpen(c.id)}>
+              {c.thumbnail ? <img className="st-thumb" src={c.thumbnail} alt="" loading="lazy" /> : <Swatch colors={c.card.colors} />}
+              <b>{c.name}</b>
+              <small>{styleSource(c, owner)}</small>
+              {c.card.summary && <p>{c.card.summary}</p>}
+            </button>
           ))}
         </div>
+      ) : (
+        <EmptyState art="grid" title="No styles yet" text="Start a video with a reference. Its style is saved here." />
       )}
-      <Dropzone compact icon={<Film size={18} />} title={refs.items.length ? "Add another reference" : "Drop reference videos"} action="Choose files" accept="video/*" multiple onFiles={(f) => void refs.add(f)} />
-      <LinkInput label="Or paste a Drive, reel, TikTok or other video link" onLink={(u) => refs.addLink(u, true)} />
-      <div className="ui-toolbar end">
-        <Button variant="ghost" size="sm" onClick={onCancel}>Close</Button>
-        <Button variant="primary" size="sm" icon={<Sparkles size={14} />} loading={busy} disabled={!ready.length || refs.busy || ready.length > 5} title={`Claude Opus studies ${ready.length > 1 ? "them" : "it"} on ${s.activeAccount()?.label ?? "your"} account`} onClick={start}>Learn style</Button>
-      </div>
-    </section>
-  );
-}
-
-/** A new style from areas of saved ones, such as captions from one and motion from another. */
-function MixStylesPanel({ styles, onDone, onCancel }: { styles: EngineStyle[]; onDone: (id: string) => void; onCancel: () => void }) {
-  const s = useStore();
-  const [name, setName] = useState("");
-  const [parts, setParts] = useState<Record<string, string>>(() => Object.fromEntries(STYLE_AREAS.map(([id]) => [id, id === "captions" || id === "animation" ? styles[1].id : styles[0].id])));
-  const used = new Set(Object.values(parts));
-  const create = () => void s.attempt(async () => {
-    const v = await api<{ id: string }>("POST", "/api/styles/mix", { name, parts });
-    onDone(v.id);
-  });
-  return (
-    <section className="ui-group st-panel ui-pop">
-      <div className="ui-group-head"><h3>Mix styles</h3></div>
-      <input className="ui-input" value={name} placeholder="Name the new style" aria-label="New style name" onChange={(e) => setName(e.target.value)} />
-      <div className="ui-group-card st-mix">
-        {STYLE_AREAS.map(([id, label]) => (
-          <div key={id} className="ui-row">
-            <span className="ui-row-title ui-grow">{label}</span>
-            <Select className="sm" label={`${label} from`} value={parts[id]} onChange={(v) => setParts({ ...parts, [id]: v })}>
-              {styles.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </Select>
-          </div>
-        ))}
-      </div>
-      <div className="ui-toolbar end">
-        <Button variant="ghost" size="sm" onClick={onCancel}>Close</Button>
-        <Button variant="primary" size="sm" disabled={!name.trim() || used.size < 2} onClick={create}>Create style</Button>
-      </div>
-    </section>
-  );
-}
-
-function Disclosure({ title, items }: { title: string; items: string[] }) {
-  return (
-    <details className="ui-details">
-      <summary>{title} <Badge>{items.length}</Badge><ChevronDown size={15} /></summary>
-      <div>{items.map((u) => <span key={u} className="ui-row-meta">{u}</span>)}</div>
-    </details>
+    </Modal>
   );
 }
 
@@ -705,72 +540,22 @@ function PromptsBoard({ onClose }: { onClose: () => void }) {
   );
 }
 
-// ── Tools ──────────────────────────────────────────────────────
-
-const TOOL_ICONS: Record<string, React.ReactNode> = {
-  removeBackground: <Wand2 size={18} />, transcribe: <Type size={18} />, cutSilences: <Scissors size={18} />,
-  reframe: <Smartphone size={18} />, parallax: <Move3d size={18} />, track: <Bolt size={18} />,
-};
-
-function ToolItem({ t }: { t: (typeof TOOLS)[number] }) {
-  const s = useStore();
-  const [job, setJob] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
-  const running = job ? s.jobs.get(job) : null;
-  const pack = "pack" in t ? s.packs.find((p) => p.id === t.pack) : null;
-  const result = (running?.status === "done" ? running.result : null) as { file?: StoredFile; words?: unknown[] } | null;
-  const active = running && !JOB_DONE.has(running.status);
-  const run = (f: File) =>
-    void s.attempt(async () => {
-      setAdding(true);
-      try {
-        const stored = await uploadFile(f, () => {});
-        const r = await api<{ job: string }>("POST", `/api/tools/${t.id}`, { hash: stored.hash, ...t.params });
-        setJob(r.job);
-      } finally {
-        setAdding(false);
-      }
-    });
-  return (
-    <Item
-      icon={TOOL_ICONS[t.id] ?? <Sparkles size={18} />}
-      title={t.name}
-      meta={active ? <span className="t-accent">{running.message ?? "Working…"}</span> : result?.words ? <span className="t-ok">{result.words.length} words</span> : running?.error ? <span className="t-bad">{running.error}</span> : t.note}
-      actions={
-        result?.file ? (
-          <a className="ui-btn v-secondary sm" href={`/api/files/${result.file.hash}`} download={result.file.name}><Download size={13} /><span>Save</span></a>
-        ) : pack && !pack.installed ? (
-          <PackButton id={pack.id} name={pack.name} />
-        ) : (
-          <FileButton size="sm" variant="secondary" loading={adding || !!active} accept="video/*,image/*" onFiles={(f) => run(f[0])}>Run</FileButton>
-        )
-      }
-    >
-      {active && <Progress value={running.progress ?? 0} />}
-    </Item>
-  );
-}
+// ── The editing brain ──────────────────────────────────────────
 
 export function PackButton({ id, name }: { id: string; name: string }) {
   const s = useStore();
   const [job, setJob] = useState<string | null>(null);
-  const running = job ? s.jobs.get(job) : null;
+  // The brain installs itself on first launch, so an install may be running that nobody clicked.
+  const running = (job ? s.jobs.get(job) : null) ?? [...s.jobs.values()].find((j) => j.kind === `pack.${id}` && !JOB_DONE.has(j.status)) ?? null;
+  const watched = running?.id ? s.jobs.get(running.id) : null;
   useEffect(() => {
-    if (running?.status === "done") void s.refresh();
-  }, [running?.status, s]);
+    if (watched?.status === "done") void s.refresh();
+  }, [watched?.status, s]);
   const active = !!running && !JOB_DONE.has(running.status);
   return (
     <Button size="sm" variant="secondary" icon={<Download size={13} />} loading={active} title={`Install ${name}`} onClick={() => void s.attempt(async () => setJob((await api<{ job: string }>("POST", `/api/packs/${id}/install`)).job))}>
-      {active ? `${Math.round((running!.progress ?? 0) * 100)}%` : "Install"}
+      {active ? `${running!.message ?? "Installing"} · ${Math.round((running!.progress ?? 0) * 100)}%` : "Install"}
     </Button>
-  );
-}
-
-function ToolsBoard({ onClose }: { onClose: () => void }) {
-  return (
-    <Modal title="Tools" description="Runs on this Mac. No Claude usage." onClose={onClose}>
-      <div className="ui-list">{TOOLS.map((t) => <ToolItem key={t.id} t={t} />)}</div>
-    </Modal>
   );
 }
 
@@ -909,12 +694,10 @@ function LibraryBoard({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function Board({ id, onClose, onBoard }: { id: BoardId; onClose: () => void; onBoard: (b: BoardId) => void }) {
-  if (id === "styles") return <StylesBoard onClose={onClose} onMotion={() => onBoard("motion")} />;
-  if (id === "motion") return <MotionBoard onClose={onClose} />;
+export function Board({ id, onClose }: { id: BoardId; onClose: () => void }) {
+  if (id === "styles") return <StylesBoard onClose={onClose} />;
   if (id === "prompts") return <PromptsBoard onClose={onClose} />;
   if (id === "library") return <LibraryBoard onClose={onClose} />;
-  if (id === "tools") return <ToolsBoard onClose={onClose} />;
   return (
     <Modal bare size="xl" label="Settings" onClose={onClose}>
       <SettingsBoard />

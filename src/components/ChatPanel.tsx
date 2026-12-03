@@ -171,7 +171,6 @@ function Bubble({ m, editor }: { m: Message; editor: Editor }) {
       <div className="msg-tool">
         <Icon name={STAGES.find((s) => s.label === m.tool)?.icon ?? "gear"} size={13} />
         {m.text}
-        {m.childId && store.editors.some((x) => x.id === m.childId) && <button type="button" className="msg-tool-link" onClick={() => store.select(m.childId!)}>Watch</button>}
       </div>
     );
   }
@@ -216,8 +215,6 @@ export function ChatPanel({ onReview, onVideo }: { onReview: (id: string) => voi
   const ready = e.mission && stage.id === "review";
   const busy = e.status === "working" || e.status === "thinking";
   // An agent another chat started shows its work here, but takes directions only from that chat.
-  const readOnly = !!e.parentId;
-  const parent = e.parentId ? s.editors.find((x) => x.id === e.parentId) ?? null : null;
 
   const canSend = (draft.trim() || files.items.length) && !files.busy;
   // A large chat back after Claude's cache expired offers to compact first; the chip switches to Keep.
@@ -245,7 +242,7 @@ export function ChatPanel({ onReview, onVideo }: { onReview: (id: string) => voi
       aria-label={`Chat with ${e.name}`}
       onDragOver={(ev) => {
         ev.preventDefault();
-        if (!readOnly) setDropping(true);
+        setDropping(true);
       }}
       onDragLeave={(ev) => {
         if (!ev.currentTarget.contains(ev.relatedTarget as Node)) setDropping(false);
@@ -253,7 +250,7 @@ export function ChatPanel({ onReview, onVideo }: { onReview: (id: string) => voi
       onDrop={(ev) => {
         ev.preventDefault();
         setDropping(false);
-        if (!readOnly) void files.add(ev.dataTransfer.files);
+        void files.add(ev.dataTransfer.files);
       }}
     >
       <div className="chat-frame sheet">
@@ -275,7 +272,7 @@ export function ChatPanel({ onReview, onVideo }: { onReview: (id: string) => voi
             </label>
             <span className={`state ${e.activity}`}>{stateLabel[e.activity]}</span>
           </div>
-          {readOnly ? null : ending ? (
+          {ending ? (
             <button className="end-confirm" onClick={() => s.endChat(e.id)} onBlur={() => setEnding(false)} autoFocus>
               End chat?
             </button>
@@ -299,14 +296,7 @@ export function ChatPanel({ onReview, onVideo }: { onReview: (id: string) => voi
           </div>
         )}
 
-        {parent && (
-          <div className="spawned-by">
-            <span>Started by <b>{parent.name}</b> · watch only</span>
-            <button type="button" onClick={() => s.select(parent.id)}>Open {parent.name}</button>
-          </div>
-        )}
-
-        {!readOnly && <LatestCut e={e} onReview={() => onReview(e.id)} />}
+        <LatestCut e={e} onReview={() => onReview(e.id)} />
 
         <div className="chat-body" ref={scroll}>
           {e.messages.length === 0 && (
@@ -336,7 +326,7 @@ export function ChatPanel({ onReview, onVideo }: { onReview: (id: string) => voi
           </button>
         )}
 
-        {!readOnly && <form
+        <form
           className="composer"
           onSubmit={(ev) => {
             ev.preventDefault();
@@ -392,7 +382,7 @@ export function ChatPanel({ onReview, onVideo }: { onReview: (id: string) => voi
               {files.items.some((f) => f.progress < 1) ? "Adding…" : compactsBeforeSend ? "Compact and send" : "Send"}
             </button>
           </div>
-        </form>}
+        </form>
       </div>
     </aside>
   );

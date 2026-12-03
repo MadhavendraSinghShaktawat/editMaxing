@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkAgent, checkBash, checkTool, describeRequest, splitCommands } from "../src/claude/policy.ts";
+import { checkBash, checkTool, describeRequest, splitCommands } from "../src/claude/policy.ts";
 
 const W = "/m/1";
 const none = new Set<string>();
@@ -59,11 +59,10 @@ test("downloads run on their own, but sending data stops for a person", () => {
   assert.equal(checkBash("curl --json @out/a.json https://example.com", "/m", new Set()).behavior, "ask");
 });
 
-test("only the Motion agent can start, and only one at a time", () => {
-  assert.equal(checkAgent({ subagent_type: "motion" }, false).behavior, "allow");
-  assert.equal(checkAgent({ subagent_type: "motion" }, true).behavior, "deny");
-  assert.equal(checkAgent({ subagent_type: "general-purpose" }, false).behavior, "deny");
-  assert.equal(checkAgent({}, false).behavior, "deny");
+test("one editor does the whole video, so no helper can be started", () => {
+  assert.equal(checkTool("Agent", { subagent_type: "motion" }, W, none, []).behavior, "deny");
+  assert.equal(checkTool("Agent", { subagent_type: "general-purpose" }, W, none, []).behavior, "deny");
+  assert.equal(checkTool("Task", {}, W, none, []).behavior, "deny");
 });
 
 test("a heredoc's body is data, so its lines are never read as commands", () => {
@@ -113,4 +112,13 @@ test("steps that touch the original footage are marked, so they still ask with a
   // Other risky steps ask, but aren't footage, so approvals off lets them through.
   assert.ok(!footage(checkBash("pdftoppm a.pdf out", W, none)));
   assert.ok(!footage(checkBash("rm -rf /tmp/elsewhere", W, none)));
+});
+
+test("DaVinci Resolve tools run freely, except deleting, overwriting a DCTL or an unrestricted script", () => {
+  const ws = "/tmp/mission";
+  assert.equal(checkTool("mcp__resolve__run_script", {}, ws, new Set(), []).behavior, "allow");
+  assert.equal(checkTool("mcp__resolve__generate_lut", {}, ws, new Set(), []).behavior, "allow");
+  assert.equal(checkTool("mcp__resolve__delete_lut", {}, ws, new Set(), []).behavior, "ask");
+  assert.equal(checkTool("mcp__resolve__update_dctl", {}, ws, new Set(), []).behavior, "ask");
+  assert.equal(checkTool("mcp__resolve__run_script_unsafe", {}, ws, new Set(), []).behavior, "ask");
 });

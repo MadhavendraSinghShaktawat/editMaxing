@@ -181,14 +181,13 @@ export function useAttachments(defaultRole: Attachment["role"]) {
     return v.filter((y) => y.id !== id);
   });
   const setRole = (id: string, role: Attachment["role"]) => update(id, { role });
-  const setTags = (id: string, tags: string[]) => update(id, { tags });
   const clear = () => setItems([]);
   // A failed item never blocks: it isn't sent, and it can be removed or left.
   const busy = items.some((x) => !x.error && x.progress < 1);
-  const ready = (): Attachment[] => items.filter((x) => !x.error && x.progress >= 1).map(({ id, name, kind, role, size, duration, thumb, hash, tags }) => ({ id, name, kind, role, size, duration, thumb, hash, tags }));
+  const ready = (): Attachment[] => items.filter((x) => !x.error && x.progress >= 1).map(({ id, name, kind, role, size, duration, thumb, hash }) => ({ id, name, kind, role, size, duration, thumb, hash }));
   /** What a draft keeps: everything but local previews, which are rebuilt or not needed. */
   const snapshot = (): Pending[] => items.map(({ thumb: _thumb, ...x }) => x);
-  return { items, add, addLink, restore, remove, setRole, setTags, clear, busy, ready, snapshot };
+  return { items, add, addLink, restore, remove, setRole, clear, busy, ready, snapshot };
 }
 
 export function AttachButton({ onFiles, accept }: { onFiles: (f: FileList) => void; accept?: string }) {

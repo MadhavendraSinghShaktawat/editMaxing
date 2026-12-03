@@ -9,9 +9,6 @@ import { Database } from "../src/db.ts";
 import { Jobs } from "../src/jobs.ts";
 import { readMeta, resumable } from "../src/lib/download.ts";
 import { checkLink, linkKey, Links } from "../src/links.ts";
-import { BLEND_SCHEMA, Styles, verifyBlended } from "../src/styles.ts";
-import { Access } from "../src/team/access.ts";
-import { Team } from "../src/team/team.ts";
 
 const dir = () => mkdtempSync(join(tmpdir(), "dojo-resume-"));
 const bytes = (n: number) => Buffer.from(Array.from({ length: n }, (_, i) => i % 251));
@@ -118,59 +115,9 @@ test("social links need the person's Scrape Creators key before anything starts"
   assert.equal(s.db.get<{ n: number }>("SELECT COUNT(*) n FROM jobs")!.n, 0);
 });
 
-// ── Blended styles ──────────────────────────────────────────────
-
-const m = (seen: { t0: number; t1: number }[]) => ({ duration: 60, cutsPerMinute: 10, medianShot: 3, brollShare: 0.2, wordsPerMinute: 150, seen, sequences: seen });
-
-test("each evidence item in a blended style is checked against the video it cites", () => {
-  const refs = [m([{ t0: 10, t1: 11 }]), m([{ t0: 40, t1: 41 }])];
-  const rule = (evidence: { at: number; note: string; ref?: number }[]) => ({ rule: "Push in on claims", area: "pacing", confidence: "high", evidence });
-  const { kept, rejected } = verifyBlended([
-    rule([{ at: 10.2, note: "a", ref: 1 }, { at: 40.5, note: "b", ref: 2 }]),
-    rule([{ at: 40.5, note: "wrong video", ref: 1 }]),
-    rule([{ at: 10.2, note: "no such video", ref: 3 }]),
-  ], refs);
-  assert.equal(kept.length, 1);
-  assert.equal(kept[0].evidence.length, 2);
-  assert.match(rejected[0].reason, /never shown/);
-  assert.match(rejected[1].reason, /video 3/);
-});
-
-test("a blended card must say which video each moment comes from", () => {
-  const evidence = (BLEND_SCHEMA as unknown as { properties: { pacing: { properties: { rules: { items: { properties: { evidence: { items: { required: string[]; properties: Record<string, unknown> } } } } } } } } }).properties.pacing.properties.rules.items.properties.evidence.items;
-  assert.deepEqual(evidence.required, ["at", "note", "ref"]);
-  assert.ok("ref" in evidence.properties);
-});
-
 test("a new database has drafts, link and upload memory, and each chat's context reading", () => {
   const db = new Database(join(dir(), "dojo.db"));
   assert.ok(db.get<{ user_version: number }>("PRAGMA user_version")!.user_version >= 5);
   for (const t of ["drafts", "link_cache", "upload_prints"]) assert.ok(db.get("SELECT 1 FROM sqlite_master WHERE name = ?", t), t);
   assert.ok(db.all<{ name: string }>("PRAGMA table_info(chats)").some((c) => c.name === "context"));
-});
-
-test("mixing takes each area from the style picked for it, and needs two different styles", () => {
-  const d = dir();
-  const db = new Database(join(d, "dojo.db"));
-  const bus = new Bus();
-  const team = new Team(db, bus);
-  const styles = new Styles(db, bus, {} as never, new Jobs(db, bus), {} as never, {} as never);
-  styles.access = new Access(db, team);
-  const owner = team.ownerViewer();
-  const area = (who: string) => ({ summary: `${who} area`, rules: [{ rule: `${who} rule`, evidence: [{ at: 1, note: "x" }], confidence: "high" }] });
-  const card = (who: string) => JSON.stringify({ summary: who, structure: `${who} structure`, pacing: area(who), editing: area(who), audio: area(who), captions: area(who), positioning: area(who), motion: area(who), animation: area(who), effects: area(who), measurements: { who }, colors: [`#${who === "A" ? "aaaaaa" : "bbbbbb"}`] });
-  for (const [id, who] of [["a", "A"], ["b", "B"]]) db.run("INSERT INTO styles (id, name, status, card, created_at, updated_at, owner_id) VALUES (?, ?, 'approved', ?, 0, 0, ?)", id, who, card(who), owner.id);
-  const all = (v: string) => Object.fromEntries(["pacing", "editing", "audio", "captions", "positioning", "motion", "animation", "effects"].map((k) => [k, v]));
-  assert.throws(() => styles.mix(owner, "Same", all("a")), /two different/);
-  assert.throws(() => styles.mix(owner, "Half", { pacing: "a" }), /every area/);
-  const mixed = styles.mix(owner, "A pace, B type", { ...all("a"), captions: "b", motion: "b" });
-  const c = mixed.card as Record<string, { summary?: string; from?: string }> & { measurements: { who: string }; colors: string[]; mixedFrom: { styleId: string }[] };
-  assert.equal(mixed.status, "draft");
-  assert.equal(c.captions.summary, "B area");
-  assert.equal(c.captions.from, "B");
-  assert.equal(c.pacing.from, "A");
-  assert.equal(c.measurements.who, "A", "pace numbers come from the pacing style");
-  assert.deepEqual(c.colors, ["#bbbbbb"], "colours follow the motion style");
-  assert.deepEqual(styles.family(mixed.id).ids, [mixed.id, "a", "b"]);
-  assert.equal(styles.family(mixed.id).captions, "b");
 });

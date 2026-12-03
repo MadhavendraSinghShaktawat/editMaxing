@@ -135,12 +135,3 @@ export const STARTERS = [
   { label: "Learn a style", note: "Study a reference video", prompt: "Learn my editing style from a reference video." },
   { label: "Cut a Reel", note: "Find the best 45 seconds", prompt: "Cut a Reel from my long video. Open on the strongest claim." },
 ];
-
-export const TOOLS = [
-  { id: "removeBackground", name: "Remove background", note: "Saves a transparent video", tag: "Local · Free", icon: "sparkles", params: { subject: "person", quality: "accurate", codec: "prores" } },
-  { id: "transcribe", name: "Transcribe", note: "Word-timed transcript", tag: "Local · Free", icon: "text", params: { locale: "en-US" } },
-  { id: "cutSilences", name: "Cut silences", note: "Keeps a short natural beat", tag: "Local · Free", icon: "scissors", params: { keepPause: 0.3 } },
-  { id: "reframe", name: "Reframe to vertical", note: "Tracks the speaker", tag: "Local · Free", icon: "movie", params: { width: 1080, height: 1920 } },
-  { id: "parallax", name: "Depth parallax", note: "Turns a frame into a 3D move", tag: "Local · Pack", icon: "bolt", pack: "depth", params: { move: "dolly", duration: 4, amount: 0.04 } },
-  { id: "track", name: "3D camera track", note: "Solves a moving camera", tag: "Local · Pack", icon: "gear", pack: "colmap", params: {} },
-];

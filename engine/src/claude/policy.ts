@@ -125,7 +125,14 @@ const LEADS = new Set(["do", "then", "else", "elif", "if", "while", "until", "ti
 /** Shell syntax that isn't a command at all: a loop's header, or the word that closes a block. */
 const HEADERS = new Set(["for", "select", "case", "in", "done", "fi", "esac", "function", "}"]);
 
-const program = (words: string[]) => {
+/** The editing brain's own Python, and the turn-taking wrapper heavy steps run through. Both are set by the engine. */
+const BRAIN_PYTHON = new Set(["$DOJO_MIND_PY", "${DOJO_MIND_PY}"]);
+const BRAIN_WRAPPER = new Set(["$DOJO_HEAVY", "${DOJO_HEAVY}"]);
+
+/** Folders and programs outside the mission that this chat may use: the brain's memory for this person, and its tools. */
+export type Extra = { writable?: string[]; programs?: string[]; wrappers?: string[] };
+
+const program = (words: string[], wrappers: string[] = []) => {
   let i = 0;
   for (;;) {
     while (i < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i])) i++;
@@ -140,6 +147,11 @@ const program = (words: string[]) => {
       while (i < words.length && (words[i].startsWith("-") || /^\d/.test(words[i]))) i++;
       continue;
     }
+    // Waiting for a turn is transparent too.
+    if (BRAIN_WRAPPER.has(words[i]) || wrappers.includes(words[i])) {
+      i++;
+      continue;
+    }
     break;
   }
   if (HEADERS.has(words[i])) return { name: "", path: "", args: [] as string[] };
@@ -152,16 +164,20 @@ export const inside = (path: string, root: string) => {
 };
 
 /** Paths under a mission's work folders are the editor's own and safe to change. */
-export function checkBash(command: string, workspace: string, allowed: Set<string>): Verdict {
+export function checkBash(command: string, workspace: string, allowed: Set<string>, extra: Extra = {}): Verdict {
   const { commands, redirects, substitution } = splitCommands(command);
+  const writable = extra.writable ?? [];
+  // Inside the mission, or inside a folder the brain keeps for this person. Never the folder itself.
+  const mine = (p: string) => inside(p, workspace) || writable.some((root) => inside(p, root) && resolve(root, p) !== resolve(root));
   for (const target of redirects) {
     if (/(^|\/)inputs\//.test(target)) return { behavior: "ask", reason: "writes over your source footage", footage: true };
-    if (target !== "/dev/null" && !inside(target, workspace)) return { behavior: "ask", reason: `writes outside this mission: ${target}` };
+    if (target !== "/dev/null" && !mine(target)) return { behavior: "ask", reason: `writes outside this mission: ${target}` };
   }
   for (const words of commands) {
-    const { name, path, args } = program(words);
+    const { name, path, args } = program(words, extra.wrappers);
     if (!name || allowed.has(name)) continue;
-    // A script the editor or Motion agent wrote inside this mission is its own work.
+    if (BRAIN_PYTHON.has(path) || extra.programs?.includes(path)) continue;
+    // A script the editor wrote inside this mission is its own work.
     if (path.includes("/") && inside(path, workspace) && !/(^|\/)inputs\//.test(path)) continue;
     if (name === "chmod") {
       const outside = args.filter((a) => !a.startsWith("-") && !/^[0-7]{3,4}$|^[ugoa]*[+=-][rwxX]+$/.test(a)).find((a) => !inside(a, workspace));
@@ -170,7 +186,7 @@ export function checkBash(command: string, workspace: string, allowed: Set<strin
     }
     if (name === "rm" || name === "mv" || name === "rmdir" || name === "unlink" || name === "shred") {
       const paths = args.filter((a) => !a.startsWith("-"));
-      const outside = paths.find((p) => !inside(p, workspace));
+      const outside = paths.find((p) => !mine(p));
       if (outside) return { behavior: "ask", reason: `deletes or moves something outside this mission: ${outside}`, subject: name };
       if (paths.some((p) => /(^|\/)inputs(\/|$)/.test(p))) return { behavior: "ask", reason: "deletes or moves your source footage", subject: name, footage: true };
       continue;
@@ -182,38 +198,41 @@ export function checkBash(command: string, workspace: string, allowed: Set<strin
     if (sensitive) return { behavior: "ask", reason: `${name} ${sensitive}`, subject: name };
     if (!SAFE.has(name)) return { behavior: "ask", reason: `runs ${name}, which isn't on the safe list`, subject: name };
   }
-  if (substitution && commands.some((w) => ["rm", "mv"].includes(program(w).name))) return { behavior: "ask", reason: "deletes files chosen by a nested command" };
+  if (substitution && commands.some((w) => ["rm", "mv"].includes(program(w, extra.wrappers).name))) return { behavior: "ask", reason: "deletes files chosen by a nested command" };
   return { behavior: "allow" };
 }
 
-/** One main editor, and at most one Motion agent beside it. */
-export function checkAgent(input: Record<string, unknown>, busy: boolean): Verdict {
-  if (input.subagent_type !== "motion") return { behavior: "deny", reason: `Only the Motion agent can be started here, using subagent_type "motion". Do the rest of the edit yourself.` };
-  if (busy) return { behavior: "deny", reason: "The Motion agent is already working. Carry on with the edit. When it reports back, send the next brief." };
-  return { behavior: "allow" };
-}
+/** One editor does the whole video. There are no helpers to start. */
+export const NO_HELPERS = "There are no helpers here. Do the whole edit yourself, with the editing brain.";
 
-export function checkTool(name: string, input: Record<string, unknown>, workspace: string, allowed: Set<string>, readable: string[]): Verdict {
-  if (name === "ScheduleWakeup" || name === "CronCreate") return { behavior: "deny", reason: "Don't schedule a check. End your turn: the Motion agent's report wakes you by itself." };
+export function checkTool(name: string, input: Record<string, unknown>, workspace: string, allowed: Set<string>, readable: string[], extra: Extra = {}): Verdict {
+  if (name === "ScheduleWakeup" || name === "CronCreate") return { behavior: "deny", reason: "Don't schedule a check. Wait for the step you started, or end your turn." };
+  if (name === "Agent" || name === "Task") return { behavior: "deny", reason: NO_HELPERS };
   if (allowed.has(name)) return { behavior: "allow" };
-  if (name === "Bash") return checkBash(String(input.command ?? ""), workspace, allowed);
+  if (name === "Bash") return checkBash(String(input.command ?? ""), workspace, allowed, extra);
   if (name === "Write" || name === "Edit" || name === "NotebookEdit") {
     const path = String(input.file_path ?? input.notebook_path ?? "");
-    if (!inside(path, workspace)) return { behavior: "ask", reason: `changes a file outside this mission: ${path}` };
+    if (!inside(path, workspace) && !(extra.writable ?? []).some((root) => inside(path, root))) return { behavior: "ask", reason: `changes a file outside this mission: ${path}` };
     if (/(^|\/)inputs\//.test(path)) return { behavior: "ask", reason: "changes your source footage", footage: true };
     return { behavior: "allow" };
   }
   if (name === "Read" || name === "Glob" || name === "Grep" || name === "LS") {
     const path = String(input.file_path ?? input.path ?? workspace);
-    if ([workspace, ...readable].some((root) => inside(path, root))) return { behavior: "allow" };
+    if ([workspace, ...readable, ...(extra.writable ?? [])].some((root) => inside(path, root))) return { behavior: "allow" };
     return { behavior: "ask", reason: `reads a file outside this mission: ${path}` };
   }
   if (name.startsWith("mcp__dojo__") || name.startsWith("mcp__earshot__") || name.startsWith("mcp__epidemic__")) return { behavior: "allow" };
   // Envato's server only searches. Anything else it adds later has to be asked about first.
   if (/^mcp__envato__search_[a-z0-9_]+$/.test(name)) return { behavior: "allow" };
+  // Resolve: reading, scripting new projects and grading run freely. Deleting, overwriting a DCTL or
+  // unrestricted scripts ask first, because they can touch the person's own projects and files.
+  if (name.startsWith("mcp__resolve__")) {
+    if (/^mcp__resolve__(delete_|update_dctl|run_script_unsafe)/.test(name)) return { behavior: "ask", reason: name.includes("unsafe") ? "runs an unrestricted script in DaVinci Resolve" : "changes or deletes something in DaVinci Resolve" };
+    return { behavior: "allow" };
+  }
   // Scrape Creators only reads public posts. The person turned it on knowing it spends their credits.
   if (name.startsWith("mcp__scrapecreators__")) return { behavior: "allow" };
-  if (["Skill", "TodoWrite", "Task", "Agent", "WebSearch", "WebFetch", "ToolSearch", "BashOutput", "KillShell", "TaskOutput", "TaskStop", "ListAgents"].includes(name)) return { behavior: "allow" };
+  if (["Skill", "TodoWrite", "WebSearch", "WebFetch", "ToolSearch", "BashOutput", "KillShell", "TaskOutput", "TaskStop", "ListAgents"].includes(name)) return { behavior: "allow" };
   return { behavior: "ask", reason: `uses ${name}` };
 }
 

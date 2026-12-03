@@ -11,7 +11,7 @@ Status key: `[x]` built and tested on a real run, `[~]` built but not yet tested
 - [x] Content-addressed file store keyed by SHA-256, so nothing is processed twice
 - [x] Live events over SSE with replay after reconnect
 - [x] Priority job queue: one heavy job at a time per Mac, cancellable and resumable
-- [x] Doctor endpoint that checks claude, ffmpeg, Python and tool packs
+- [x] Doctor screen: claude, ffmpeg, Python, git, the native helper and free disk
 
 ## 2. Claude accounts (the main thing)
 - [x] Each account gets its own `CLAUDE_CONFIG_DIR`
@@ -26,24 +26,38 @@ Status key: `[x]` built and tested on a real run, `[~]` built but not yet tested
 - [x] Streaming replies, tool activity, interrupt and resume after restart
 - [x] Per-chat model, effort and account
 - [x] Questions become decision cards; hard-to-undo actions wait for approval
-- [x] Autopilot: only publishing, paying or deleting source footage stop the edit
-- [x] Review list of every call the editor made
 - [x] Chats and messages survive a reload
+- [x] Nothing stops an edit except publishing, paying, or changing source footage
+- [x] One editor per video. No helper agents can be started
 
-## 4. Skills and hearing
-- [x] Vendor the Barty-Bart motion-graphics skills under their MIT licence
-- [x] Earshot installed as a tool pack and connected as an MCP server, so Claude can hear audio
-- [x] Skills packaged as one Claude Code plugin and loaded per chat
-- [x] Dojo skills: editor workflow, B-roll director, full style recreation (`reference-style`), Motion agent (`motion-artist`)
+## 4. The editing brain (the only way videos are edited)
+- [x] The explainer-editor skill is a tool pack, "Editing brain": a checkout of its public repo at one pinned commit, so only what that repo shares is ever installed (checked: the public copy has no brand answers, notes, footage or reference downloads)
+- [x] The pack installs its Python tools and fetches its speech, face and hearing models up front, about 3 GB (run for real on 2026-12-03). The audio separation model is fetched by its own library into the Mac's Hugging Face cache
+- [x] It installs itself when the engine starts on a Mac that has git, ffmpeg and Python. The Owner sees its progress under Settings → This Mac → Setup. An install cut off halfway starts again by itself, because only the installer's last step marks it installed (seen for real: restarted mid-install and it carried on)
+- [x] `DOJO_MIND` points the engine at a checkout that is already set up, for development (tested live against the real skill)
+- [x] Memory per person: brand answers and feedback live in `minds/member-<id>`, and nobody else's editor can read them. A video for a client uses `minds/client-<id>`, shared by everyone who edits for that client
+- [x] The brain's built-in example styles are never offered: with a private memory folder its tools list no styles until the person teaches one (tested with the skill's own `memory.py`)
+- [x] A style's brain files (numbers, brief, lessons, and any theme or script built for it) live in the style's own folder and follow the style's sharing. Shared for use: readable, not writable
+- [x] Teach once: a style is studied the first time a video uses it, and every later video finds it studied
+- [x] A style studied before it had a place on the board joins the style made later from the same video
+- [x] New video won't start without a style or a reference. "None, the editor decides" is gone, and the style of the last video is already picked
+- [x] No stops: the editor asks no intake questions and waits for no approval. It answers the brain's intake from the style, the footage and the message, shows a cut, and takes corrections on that. Asking for the plan first is one sentence in the prompt
+- [x] A video gets only the steps it needs: a plain cut-down is a rough cut and nothing else
+- [x] Learning from corrections, two places: the person's notes (taste, and `CHECK:` lines that are run before every cut is shown) and the style's lessons
+- [x] `show_cut` pins a video the brain rendered at the top of the chat; `brain_status` tells the editor where things stand
+- [x] Several edits at once: heavy steps (renders, mattes, stem separation) take turns through `library/plugin/bin/heavy`, one to three at a time by the Mac's cores (`DOJO_HEAVY_SLOTS` overrides). Everything else runs side by side (tested with two steps racing for one and two slots)
+- [x] Approvals: the brain's tools and the person's own memory never ask. The shared brain folder stays read-only, and another person's memory still asks
+- [x] On a Hub, a teammate's sandbox can read the brain and write only their own memory and the styles they may edit
+- [x] `.gitignore` now carries the same rules as the brain's repo: no studio data, no taught memory, no renders or footage, no reference downloads, no paid sound packs, no secrets, no models
+- [~] A full edit run by the brain from inside Dojo (needs a real video on a signed-in account)
+- [x] One way to teach a style: start a video with a reference. It is studied in the chat, saved with `save_style`, and ready to use with no draft to approve
+- [x] Until the brain is installed, an editor says so and edits nothing
+- [x] Hearing tools in chats come from the brain's own copy of Earshot
+- [x] Deleting a style deletes everything the brain learned about it
+- [x] The earlier way of editing is removed: the Director, the Motion agent and Motion library, storyboards, the Edit Document and its renderer, the old style learner and style mixing, shared repo styles, reference marks, the Earshot, Motion, Depth and Camera tracking packs, the vendored motion and sound skills, and every native tool except frame analysis
+- [ ] Old tables (edit documents, Motion library) are left in existing databases, unused
 
-## 5. Native Mac tools (Swift, no paid API)
-- [x] Video background removal with Vision, saved once as ProRes 4444 or HEVC with alpha
-- [~] Word-timed transcripts with Apple SpeechAnalyzer, including Hindi (English tested; the Hindi model downloads and runs, accuracy on real Hindi speech not tried)
-- [x] Frame analysis: on-screen text, faces, saliency, visual feature prints
-- [x] Depth and parallax using a licence-safe model pack
-- [x] 3D camera tracking using COLMAP
-
-## 6. B-roll engine
+## 5. B-roll library
 - [~] Upload and Google Drive import with de-duplication by hash and perceptual hash (upload tested; Drive tested only with mocked responses, needs a real public link)
 - [x] Shot detection, colours, motion, sharpness, on-screen text, faces, filmstrips
 - [x] Claude writes meaning cards in growing batches of 10, 20, 30, 40
@@ -53,39 +67,10 @@ Status key: `[x]` built and tested on a real run, `[~]` built but not yet tested
 - [x] Hybrid search: vector, keyword and filters, fused and diversified
 - [x] Generated category tree that never needs re-embedding
 - [x] Taste memory from picks and rejections
-- [x] Tools for Claude: search_broll, browse_library, view_filmstrip, find_similar, use_clip, log_choice
 - [~] Each card records the shot's role (literal, proof, metaphor, contrast, list, texture) and the layouts it fits; search can filter on both, and older cards without them still match (schema and filters tested; needs a real batch of cards)
+- [x] Tools for the editor: search_broll, browse_library, view_filmstrip, find_similar, use_clip (hands the file and range to the edit plan), log_choice
 
-## 7. Style DNA and memory
-- [x] Reference analysis by Claude only, using local measurements as evidence
-- [x] Every rule cites timestamps; rules that disagree with measurements get rechecked
-- [x] Style Card approval before a style goes live
-- [x] Style Card covers pacing, editing, audio, captions, positioning, motion, animation, effects and transitions. Colour grading is left out on purpose
-- [x] Local measuring: every join and transition type, jump cuts, solid cards, camera moves (Apple Vision registration), punch-ins, pace, caption and framing stats, Earshot music, effects and sync
-- [x] Claude sees movement as frame sequences, and a rule about movement must cite one
-- [x] Main editor plus one background Motion agent, which receives the reference. No other agents can start
-- [x] Editor controls: camera moves, cut transitions, solid cards, effects, placed and animated overlays, caption animation, per-word styling
-- [x] `check_motion` compares a render's pace with the reference. No fixed target
-- [x] The Mac stays awake while chats and jobs run
-- [x] No built-in styles or prompts. Shared styles live in `library/styles/`, and `npm run style` packs and checks them
-- [x] Personal Memory: repeated corrections become rules that can be edited or removed
-- [x] Prompt Recipes
-
-## 8. Edit Document and finishing
-- [x] One word-anchored Edit Document with versions
-- [x] A-roll analysis: fillers, retakes, dead air, candidate intentional pauses
-- [x] Render: cuts, B-roll, graphics, captions, sound effects, music with ducking
-- [x] Quality check: resolution, frame rate, loudness, duration
-- [~] Export MP4, SRT and FCPXML for Resolve (files are written and parse; import into Resolve not tried)
-- [~] Epidemic Sound through the user's own key, with the CC0 pack as the free path (CC0 path tested; key delivery tested against a local stand-in, needs a real key)
-
-## 9. Connect the app
-- [x] Replace the simulation with the real engine
-- [x] Account screen, live life bars, real chat, real decision cards
-- [x] Real uploads, tools, library, styles, recipes and review
-- [x] Mac app starts and stops the engine
-
-## 10. Teams, Studio Hub and smarter memory
+## 6. Teams, Studio Hub and memory
 - [x] Studio mode in Settings: Single user (default), Studio Hub, or Join a Hub. Owner only, from the Mac app on the Hub
 - [x] Versioned migration: everything already on a Mac belongs to one Owner, with a "My B-roll" library (tested on a copy of a real studio)
 - [x] Members with Owner, Admin and Editor roles. Only the Owner hands out admin rights
@@ -111,26 +96,13 @@ Status key: `[x]` built and tested on a real run, `[~]` built but not yet tested
 - [x] Admins see personal rules three or more people learned, and can make them team rules
 - [~] Company Google Shared Drive through a service account: shared libraries upload with resumable chunks (signing and chunk flow tested with fakes; needs a real service account and Shared Drive)
 - [~] Tailscale integration: status, use its https name as the Hub address, turn Tailscale Serve on or off (needs Tailscale installed)
-- [~] On a Hub, teammates' editors run in Claude Code's sandbox and can't read other people's files (needs a real teammate chat, including a Motion render inside the sandbox)
 - [~] Claude sign-in for a teammate on another computer, by pasting Claude's code back (needs a real remote sign-in)
 - [~] Passkeys on the real Hub address (tested up to the passkey challenge on localhost; needs the https subdomain)
 - [ ] A Mac member working locally with sync to the Hub. Needs a reachable Hub to build against; not started
 
-## 11. Motion library
-- [x] Versioned migration 3: Motion library tables, a "motion" share type, and the six built-in Edit Modes removed (stored mode values cleared, so old mode-only memory now applies everywhere)
-- [x] Taxonomy by mechanism, not look: Operation → Domain → Technique → Execution, from a seed list added on every start
-- [x] Claude proposes a technique the list doesn't have; near-duplicate names map to the existing one; admins approve or merge proposals
-- [~] Learning a style also saves every animation in its frame sequences as a short loop, poster and filmstrip with a rebuild spec, plus the caption preset and one thumbnail frame. Only moments Claude saw as a sequence are kept (checks tested; needs a real reference run on a signed-in account)
-- [x] Search text and full-text index per item; OpenRouter embeddings when a key is set
-- [x] `suggest_animations` gives 3 to 5 options, one per technique, lifted by the chat's style and the person's past picks
-- [x] Editor tools: suggest_animations, view_animation, browse_motion, get_caption_preset; ask_choice shows loops; brief_motion_agent carries chosen examples to the Motion agent
-- [x] Shared like styles: private, then "use" or "edit" for chosen colleagues or the team; admins view and remove, logged
-- [x] Motion board, a Style's saved animations and thumbnail, Sharing and Users sections in Settings
-- [ ] Motion library items aren't part of `npm run style -- add`, because they're cut from someone's reference
-
-## 12. Scrape Creators
+## 7. Scrape Creators
 - [x] Each person adds their own Scrape Creators API key in My account. It's checked with the free credit-balance call before it's saved, and stored in the Keychain
-- [x] Paste a social link as raw footage or a reference in New video, or to learn a new style. The engine checks the link first, so an unsupported one is refused with the reason and costs nothing
+- [x] Paste a social link as raw footage or a reference in New video. The engine checks the link first, so an unsupported one is refused with the reason and costs nothing
 - [x] Supported: TikTok, Instagram, Facebook, X, Threads, Reddit, Snapchat Spotlight, Pinterest, Bluesky, Truth Social, Twitch clips, Kick clips, Rumble. YouTube and LinkedIn are refused, because Scrape Creators returns only their details
 - [x] Finds the video file in each response (no-watermark TikTok, HD Facebook, the highest-bitrate MP4 on X, Reddit's stream with sound), downloads it to the file store, and checks it has video
 - [x] Only public https files are downloaded, and every redirect is checked, so a response can't point the engine at a private address
@@ -138,24 +110,17 @@ Status key: `[x]` built and tested on a real run, `[~]` built but not yet tested
 - [~] Downloading from the CDN was tested with a real Instagram reel; the Scrape Creators API calls were tested with recorded and fake responses (needs a real key, and real video posts on X, Threads, Reddit, Snapchat, Pinterest, Bluesky, Twitch, Kick and Rumble, whose video fields the docs don't show)
 - [~] Optional hosted Scrape Creators MCP in chats, turned on per person in Integrations, with the key passed through the environment as `x-api-key` (needs a real key)
 
-## 13. Several raw clips and scripts
-- [x] New video takes many raw clips: dropped files, a Google Drive file or a whole shared folder (subfolders too), or social links. With no Drive connected, everything downloads to this Mac
-- [x] Public Drive folders are listed without a Google key; the studio key is used when set (tested live on a 29-clip folder)
-- [x] Optional script, pasted or uploaded (.txt, .md, .docx, .doc, .rtf, .odt through macOS textutil). The editor follows it line by line and says which lines it couldn't find
-- [x] `read_clips` transcribes every clip on this Mac and returns timed lines; `assemble_story` checks every take against its clip and joins them, at the first clip's size and frame rate, into the main footage (tested with mixed sizes, frame rates and a silent clip)
-- [~] The editor choosing the best takes across many clips (needs a real multi-clip edit)
-
-## 14. Several references, drafts and downloads that resume
-- [x] New video takes several reference videos (files, Drive files and folders, social links), each optionally marked for editing, motion graphics, explainer graphics, captions or sound. The editor and the Motion agent use each for what it's marked for
-- [x] Fixed: a message could only carry 20 attachments, so a large Drive folder lost clips. Now up to 200
-- [~] Styles board learns one style from up to 5 videos; every rule cites which video it came from and is checked against that video (verification tested; needs a real multi-video run)
-- [x] Mix saved styles: pick which style each area comes from. No analysis; starts as a draft. Mixed styles find their parents' animations and caption preset
-- [x] New video and New style keep a draft in the engine per person, saved as you go, restored on open, cleared on start or Discard
-- [x] Pasted links download as background jobs in their own lane, keep going when the window closes, and resume from the last byte after a crash (tested live: the engine was killed at 18.7 MB of a 134 MB Drive clip and finished from there)
+## 8. Raw clips, scripts, drafts and downloads
+- [x] New video takes many raw clips: dropped files, a Google Drive file or a whole shared folder, or social links
+- [x] Optional script, pasted or uploaded (.txt, .md, .docx, .doc, .rtf, .odt through macOS textutil)
+- [x] A message carries up to 200 attachments
+- [x] New video keeps a draft in the engine per person, saved as you go, restored on open, cleared on start or Discard
+- [x] Pasted links download as background jobs in their own lane, keep going when the window closes, and resume from the last byte after a crash
 - [x] A link already fetched returns its file at once; the same link pasted again joins the running download
-- [x] Dropped files are fingerprinted (name, size, date, first and last 4 MB) and skipped if that person uploaded them before
+- [x] Dropped files are fingerprinted and skipped if that person uploaded them before
+- [x] A reference the person already taught (the same file, or the same video downloaded again) brings its style
 
-## 15. Compact context (as in T3 Code)
+## 9. Compact context (as in T3 Code)
 - [x] Context-window meter beside Send: a ring, and a popup with "Context Window", percent and tokens used of the window, the auto-compact line, and **Compact context** (disabled while the editor is working)
 - [x] `/compact` typed in the chat runs Claude Code's own compact
 - [x] Each compaction is a divider in the chat: "Compacting context", then "Context compacted 412k → 38k tokens", or "Context compaction failed"
@@ -163,21 +128,14 @@ Status key: `[x]` built and tested on a real run, `[~]` built but not yet tested
 - [x] The context reading comes from Claude Code after each turn and each compaction (checked on a real session: `/compact` emits compacting, success and the boundary with before and after tokens)
 - [ ] Not built: T3 Code's "Auto-compact after" setting and "Compact idle threads" (Before the cache expires / When you return / Never)
 
-## 16. Agents survive closing the app (as in T3 Code)
+## 10. Agents survive closing the app (as in T3 Code)
 - [~] The engine runs as a launchd login service (`com.socialshifu.dojo.engine`), not as the app's child, so closing the window, quitting or a crashed app never stops editors. launchd starts it at login and again after a crash; logs go to `~/Library/Logs/Shifu Dojo/engine.log` (compiles; needs a real install)
 - [~] After an update the app restarts an older engine, asking first when editors are working (needs a real install)
 - [~] Closing the window keeps the app in the menu bar: who's working, Open Studio, Open in Browser, Stop or Start the engine (compiles; needs a real install)
-- [x] After a restart, each cut-off turn continues by itself with T3 Code's "Continue where you left off…" message; Motion agent work that died is named so it's started again; the chat says "Shifu Dojo restarted and resumed this turn"
+- [x] After a restart, each cut-off turn continues by itself with T3 Code's "Continue where you left off…" message; the chat says "Shifu Dojo restarted and resumed this turn"
 - [x] A chat that restarts 3 times within 5 minutes stops continuing and waits for a message
 - [x] Awaited work a restart orphaned, like a render, is closed instead of showing as running forever
 - [x] Settings → This Mac shows the background engine and who's working, with Stop for the Owner
-
-## 17. Spawned agents get a watch-only chat
-- [x] When a chat starts an agent (the Motion agent today), it appears as its own chat and character, named "Motion agent", showing its words and every step live, with "Started by Kai · watch only" and Open Kai
-- [x] It can't be written to: no message box, and the engine refuses messages, compact, settings, stop, end and restore for it, pointing back to the starting chat. Its approvals still appear in the starting chat
-- [x] The starting chat's "The Motion agent started building" line has Watch, which opens it
-- [x] It shows Finished or Stopped when the agent ends; ending the starting chat ends it; after a restart it says it stopped
-- [x] Spawned agents don't take one of the 8 studio seats
 
 ## Rules for this build
 - Claude's own login flow only. No token handling, no shared logins, no rotation.

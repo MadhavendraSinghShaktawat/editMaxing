@@ -37,8 +37,6 @@ export async function exportMember(db: Database, memberId: string) {
       chats: chatOut,
       memory: db.all("SELECT text, area, scope, status, created_at FROM memory_rules WHERE scope = 'personal' AND owner_id = ? AND status NOT IN ('removed', 'superseded')", memberId),
       styles: db.all<{ name: string; card: string; status: string }>("SELECT name, card, status FROM styles WHERE owner_id = ?", memberId).map((s) => ({ ...s, card: json(s.card, {}) })),
-      // Names and rebuild specs only. The loops are cut from someone's reference, so they stay on the Mac.
-      motion: db.all<{ kind: string; name: string; summary: string; operation_id: string | null; technique_id: string | null; card: string }>("SELECT kind, name, summary, operation_id, technique_id, card FROM motion_items WHERE owner_id = ? ORDER BY created_at", memberId).map((m) => ({ ...m, card: json(m.card, {}) })),
       recipes: db.all("SELECT title, text FROM recipes WHERE owner_id = ?", memberId),
       libraries: db.all<{ id: string; name: string }>("SELECT id, name FROM libraries WHERE owner_id = ? AND removed_at IS NULL", memberId).map((l) => ({
         name: l.name,

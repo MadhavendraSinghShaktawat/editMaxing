@@ -1,5 +1,102 @@
+# ---------------------------------------------------------------------------
+# What stays on your Mac and never goes to GitHub.
+# The repo holds the app and its two skills. Nothing a person taught the
+# studio, and nobody's footage, belongs here. The same rules as the editing
+# brain's own repo.
+# ---------------------------------------------------------------------------
+
+# ---- Build output ----------------------------------------------------------
 node_modules
 dist
 build
 mac/.build
 .DS_Store
+
+# ---- A studio's own data ---------------------------------------------------
+# The app keeps these in ~/Library/Application Support/Shifu Dojo. They are
+# listed here so a test studio started inside the repo (DOJO_HOME) or a copied
+# folder can never be committed: chats, memory, styles, B-roll, Claude logins.
+/minds/
+/missions/
+/accounts/
+/files/
+/cache/
+/partial/
+/tmp/
+/locks/
+/packs/
+/motion/
+/styles/
+/token
+*.db
+*.db-shm
+*.db-wal
+*.db.before-*
+*.sqlite
+
+# ---- What a person taught the brain ----------------------------------------
+# Brand answers, feedback notes, lessons and styles learned from their
+# videos. Every person teaches their own; no style ships with the app.
+brand.json
+notes.md
+lessons.md
+library/styles/
+
+# ---- Edits, renders and media ----------------------------------------------
+work/
+out/
+renders/
+exports/
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.m4a
+*.aac
+*.wav
+*.mp3
+*.log.json
+*.drp
+*.drt
+*.prproj
+*.fcpbundle/
+# The app's own pictures are the exception.
+!assets/readme/**
+!screenshots/**
+
+# ---- Other people's videos -------------------------------------------------
+# Reference downloads and anything rebuilt from them.
+reference/source/
+**/analysis/*/_tmp/
+**/analysis/*/frames.npz
+**/analysis/*/dense/
+**/analysis/*/overview/
+
+# ---- Paid or unlicensed sound packs and music ------------------------------
+# The free sounds come with the editing brain. A pack downloaded elsewhere
+# often holds sounds from paid libraries, so none belongs here.
+sfx/
+music/
+
+# ---- Secrets and personal settings -----------------------------------------
+.env
+.env.*
+*.pem
+*.key
+*.p12
+secrets/
+service-account*.json
+*.local.json
+*.local.md
+CLAUDE.local.md
+.claude/settings.local.json
+
+# ---- Downloaded models and caches ------------------------------------------
+**/tools/models/
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.onnx
+*.pt
+*.safetensors

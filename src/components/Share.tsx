@@ -10,7 +10,7 @@ type Permission = Grant["permission"];
  * Who something is shared with. Private by default; the whole team, or chosen colleagues.
  * The list is sent whole, so what's shown is exactly what's stored.
  */
-export function ShareEditor({ kind, grants, onSave, onCancel }: { kind: "library" | "style" | "motion"; grants: Grant[]; onSave: (grants: Grant[]) => void; onCancel: () => void }) {
+export function ShareEditor({ kind, grants, onSave, onCancel }: { kind: "library" | "style"; grants: Grant[]; onSave: (grants: Grant[]) => void; onCancel: () => void }) {
   const s = useStore();
   const levels: { id: Permission; label: string }[] = kind === "library" ? [{ id: "use", label: "Can use" }, { id: "add", label: "Can add" }] : [{ id: "use", label: "Can use" }, { id: "edit", label: "Can edit" }];
   const [list, setList] = useState<Grant[]>(grants);

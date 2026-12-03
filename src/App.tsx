@@ -42,7 +42,7 @@ export default function App() {
         </div>
       )}
       {mission && <NewMission onClose={closeMission} />}
-      {board && <Board id={board} onClose={closeBoard} onBoard={setBoard} />}
+      {board && <Board id={board} onClose={closeBoard} />}
       {review && <Review id={review} onClose={closeReview} />}
       {accounts && <Accounts onClose={closeAccounts} />}
     </main>

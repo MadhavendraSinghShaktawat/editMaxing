@@ -1,4 +1,3 @@
-import type { Bus } from "./bus.ts";
 import type { ChatRow } from "./claude/chat.ts";
 import { findBin } from "./config.ts";
 import type { Database } from "./db.ts";
@@ -7,17 +6,15 @@ import type { Files } from "./files.ts";
 import { dHash, probe } from "./lib/media.ts";
 import { runBinary } from "./lib/proc.ts";
 import type { Styles } from "./styles.ts";
-import { REFERENCE_TAGS } from "./styles.ts";
 
 /**
- * Every reference shared in a chat ends up in the library. One the person already has (the same
- * file, or the same video downloaded again) is reused; a new one is learned once in the background,
- * as a style plus its animations, caption preset and thumbnail, ready for the next video.
+ * A reference shared in a chat is either a style the person already taught (the same file, or the
+ * same video downloaded again) or a new one, which the editor studies once and saves.
  */
 
 export type ReferenceState =
   | { hash: string; state: "known"; styleId: string; styleName: string; status: string; match: "exact" | "similar" }
-  | { hash: string; state: "learning"; jobId: string; started: boolean }
+  | { hash: string; state: "study" }
   | { hash: string; state: "skipped"; reason: string };
 
 export type Print = { duration: number; frames: string[] };
@@ -25,7 +22,6 @@ export type Print = { duration: number; frames: string[] };
 /** Below this, a reference is almost always a broken download rather than a video. */
 export const MIN_REFERENCE_SECONDS = 3;
 export const PRINT_FRAMES = 8;
-export const autoLearnKey = (memberId: string) => `m:${memberId}:autolearn`;
 
 const PRINT_W = 64;
 const PRINT_H = 36;
@@ -63,33 +59,17 @@ export function samePrint(a: Print, b: Print) {
   return alike >= n - 2;
 }
 
-type Viewerish = { id: string; name: string; role: "editor"; via: "session" };
-const asViewer = (id: string): Viewerish => ({ id, name: "", role: "editor", via: "session" });
-
 export class References {
   private db: Database;
   private files: Files;
   private styles: Styles;
   private ownerOf: (chat: ChatRow) => string;
-  /** Set at startup: posts a line into the chat that shared the reference. */
-  notify: ((chatId: string, text: string) => void) | null = null;
 
-  constructor(db: Database, bus: Bus, files: Files, styles: Styles, ownerOf: (chat: ChatRow) => string) {
+  constructor(db: Database, files: Files, styles: Styles, ownerOf: (chat: ChatRow) => string) {
     this.db = db;
     this.files = files;
     this.styles = styles;
     this.ownerOf = ownerOf;
-    // When a learning job ends, its sources get prints (so re-downloads match) and its chat hears back.
-    bus.on((e) => {
-      if (e.type !== "job") return;
-      const d = e.data as { id: string; kind?: string; status: string; result?: { styleId?: string; animations?: number }; error?: string | null };
-      if (d.kind !== "style.analyze" || !["done", "failed"].includes(d.status)) return;
-      void this.finished(d).catch(() => {});
-    });
-  }
-
-  enabled(memberId: string) {
-    return this.db.setting(autoLearnKey(memberId)) !== "off";
   }
 
   /** A video's print, measured once and kept. */
@@ -126,28 +106,16 @@ export class References {
     return hit ? { styleId: hit.style_id, match: "similar" as const } : null;
   }
 
-  /** A learning job already queued or running for this person and this video. */
-  running(memberId: string, hash: string) {
-    return this.db.get<{ id: string }>(
-      "SELECT id FROM jobs WHERE kind = 'style.analyze' AND status IN ('queued', 'running') AND owner_id = ? AND (json_extract(payload, '$.hash') = ? OR EXISTS (SELECT 1 FROM json_each(json_extract(payload, '$.hashes')) WHERE value = ?))",
-      memberId, hash, hash,
-    )?.id ?? null;
-  }
-
-  /**
-   * Makes sure each reference is in the library. Safe to call any number of times: a known video is
-   * reused, and one already being learned is never learned twice. Never throws for one bad reference.
-   */
+  /** Says what each reference is: a style already taught, or a new one to study. Never throws for one bad reference. */
   async ensure(chat: ChatRow, refs: { hash: string; tags?: string[] }[], signal?: AbortSignal): Promise<ReferenceState[]> {
     const owner = this.ownerOf(chat);
-    const locale = json<{ locale?: string }>(chat.mission, {}).locale ?? "en-US";
     const out: ReferenceState[] = [];
     const seen = new Set<string>();
     for (const r of refs) {
       if (seen.has(r.hash)) continue;
       seen.add(r.hash);
       try {
-        out.push(await this.one(chat, owner, locale, r.hash, (r.tags ?? []).filter((t) => REFERENCE_TAGS.includes(t)), signal));
+        out.push(await this.one(owner, r.hash, signal));
       } catch (e) {
         if (signal?.aborted) throw e;
         out.push({ hash: r.hash, state: "skipped", reason: `It couldn't be checked against your library (${(e as Error).message}).` });
@@ -156,7 +124,7 @@ export class References {
     return out;
   }
 
-  private async one(chat: ChatRow, owner: string, locale: string, hash: string, tags: string[], signal?: AbortSignal): Promise<ReferenceState> {
+  private async one(owner: string, hash: string, signal?: AbortSignal): Promise<ReferenceState> {
     const file = this.files.get(hash);
     if (file.kind !== "video") return { hash, state: "skipped", reason: "It isn't a video, so there's no style to learn." };
     const duration = (file.meta as { duration?: number }).duration ?? (await probe(file.path)).duration;
@@ -168,11 +136,8 @@ export class References {
       if (known.match === "similar" && style.ownerId === owner) this.db.run("INSERT OR IGNORE INTO style_sources (style_id, hash) VALUES (?, ?)", known.styleId, hash);
       return { hash, state: "known", styleId: style.id, styleName: style.name, status: style.status, match: known.match };
     }
-    if (!this.enabled(owner)) return { hash, state: "skipped", reason: "Learning new references is turned off in Settings." };
-    const already = this.running(owner, hash);
-    if (already) return { hash, state: "learning", jobId: already, started: false };
-    const jobId = this.styles.learn(asViewer(owner), [hash], chat.account_id, locale, [tags], { chatId: chat.id });
-    return { hash, state: "learning", jobId, started: true };
+    await this.print(hash, signal).catch(() => null);
+    return { hash, state: "study" };
   }
 
   /** Prints for every learned source that doesn't have one yet, so older styles match re-downloads too. */
@@ -183,31 +148,11 @@ export class References {
       await this.print(m.hash, signal).catch(() => null);
     }
   }
-
-  private async finished(d: { id: string; status: string; result?: { styleId?: string; animations?: number }; error?: string | null }) {
-    const job = this.db.get<{ payload: string }>("SELECT payload FROM jobs WHERE id = ?", d.id);
-    const payload = json<{ hash?: string; hashes?: string[]; origin?: { chatId?: string } }>(job?.payload ?? null, {});
-    for (const h of payload.hashes ?? (payload.hash ? [payload.hash] : [])) await this.print(h).catch(() => null);
-    const chatId = payload.origin?.chatId;
-    if (!chatId || !this.notify) return;
-    if (d.status === "done" && d.result?.styleId) {
-      let name = "the new style";
-      try {
-        name = `“${this.styles.get(d.result.styleId).name}”`;
-      } catch {
-        return;
-      }
-      const n = d.result.animations ?? 0;
-      this.notify(chatId, `Saved your reference as ${name} in Styles${n ? `, with ${n} animation${n === 1 ? "" : "s"} in the Motion library` : ""}. Approve it there to use it as is.`);
-    } else if (d.status === "failed") {
-      this.notify(chatId, `Couldn't save your reference as a style: ${d.error ?? "the learning job stopped"}.`);
-    }
-  }
 }
 
 /** How the editor reads each reference's state, next to the attachment it describes. */
 export function describeReference(s: ReferenceState) {
-  if (s.state === "known") return `already in the library as the style "${s.styleName}"${s.status === "approved" ? "" : " (a draft, not reviewed yet)"}${s.match === "similar" ? ", learned from another copy of this video" : ""}. Its caption preset and saved animations are ready: start from get_caption_preset and suggest_animations, and still measure the reference for this edit.`;
-  if (s.state === "learning") return "new to the library. It's being saved as a style in the background for future videos. Measure and study it yourself for this edit; don't wait for that.";
-  return `not saved to the library: ${s.reason}`;
+  if (s.state === "study") return "a new style. Study it with the editing brain before you edit, then save it with save_style so it never has to be taught again.";
+  if (s.state === "known") return `already saved as the style "${s.styleName}"${s.match === "similar" ? ", learned from another copy of this video" : ""}. brain_status says whether it has been studied.`;
+  return `not usable as a style: ${s.reason}`;
 }

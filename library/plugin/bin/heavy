@@ -1,0 +1,31 @@
+#!/bin/bash
+# Usage: "$DOJO_HEAVY" <command...>
+#
+# Runs one heavy step (a render, a matte, stem separation, a long transcription) when a slot is
+# free, so several edits can run on one Mac without choking it. Light steps never need this.
+# Slots are lock files in $DOJO_LOCKS; a crashed step frees its slot by itself.
+set -u
+[ $# -gt 0 ] || { echo "usage: heavy <command...>" >&2; exit 64; }
+dir="${DOJO_LOCKS:-${TMPDIR:-/tmp}/dojo-locks}"
+slots="${DOJO_HEAVY_SLOTS:-1}"
+case "$slots" in ''|*[!0-9]*|0) slots=1 ;; esac
+mkdir -p "$dir" || exit 73
+# The marker sits beside the locks: on a Hub that is the one shared folder a teammate's editor may write.
+ran="$dir/ran.$$.$RANDOM"
+rm -f "$ran"
+trap 'rm -f "$ran"' EXIT
+waited=0
+while :; do
+  i=1
+  while [ "$i" -le "$slots" ]; do
+    # -t 0: give up at once if another edit holds this slot. The marker says the step really ran,
+    # so its own exit code is never mistaken for a busy slot.
+    /usr/bin/lockf -s -k -t 0 "$dir/heavy-$i.lock" /bin/sh -c 'touch "$0" && exec "$@"' "$ran" "$@"
+    code=$?
+    if [ -e "$ran" ]; then exit "$code"; fi
+    i=$((i + 1))
+  done
+  if [ $((waited % 60)) -eq 0 ]; then echo "Waiting for a turn: another edit is using this Mac for a heavy step (${waited}s so far)." >&2; fi
+  sleep 5
+  waited=$((waited + 5))
+done

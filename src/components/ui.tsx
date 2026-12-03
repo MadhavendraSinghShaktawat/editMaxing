@@ -277,6 +277,15 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
   );
 }
 
+/** An on/off switch. The label is for screen readers; the row around it shows the title. */
+export function Switch({ on, onChange, label, disabled }: { on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} className={`ui-switch ${on ? "is-on" : ""}`} onClick={() => onChange(!on)}>
+      <i />
+    </button>
+  );
+}
+
 export function Progress({ value, tone }: { value: number; tone?: "ok" | "warn" | "bad" }) {
   const pct = Math.max(0, Math.min(100, Math.round(value * 100)));
   return (
